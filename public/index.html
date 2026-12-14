@@ -53,10 +53,22 @@
           <code>audit-tests</code>, <code>bisect-failure</code>, <code>save-login</code>, <code>check-test-change</code>, <code>check-mocks</code>, <code>quarantine</code>
           and <code>compare-visual-state</code> need your project next to the server (Playwright Test or pytest-playwright)</li>
         <li><code>localhost</code> and private-network pages, Firefox and WebKit</li>
+        <li>Page tools that connect to a browser you manage over CDP or Playwright</li>
       </ul>
       <p>Discovery: the <a href="/api/mcp/server-card">Server Card</a> and <a href="/.well-known/ai-catalog.json">AI catalog</a> describe this endpoint without a token.</p>
       <p>Run it next to your code with <code>npx -y playwright-e2e-mcp init</code>
         (see the <a href="https://github.com/xsignon-secure/E2E#getting-started">README</a> for one-line installs).</p>
+
+      <h2>Use an existing Chrome with the local server</h2>
+      <p>Set <code>PW_MCP_CONNECT</code> in the environment of your local stdio server. Prefix the
+        browser endpoint with <code>cdp:</code>. Use a local Chrome debugging URL or the complete
+        WebSocket URL from a service such as a
+        <a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser virtual browser</a>.
+        Keep any credentials in the endpoint private.</p>
+      <pre class="wrap">PW_MCP_CONNECT="cdp:$BROWSER_CDP_URL" npx -y playwright-e2e-mcp</pre>
+      <p>Call <code>inspect-page</code> from your MCP client with a URL the connected browser can reach.
+        The tool opens a fresh context, closes it when done and disconnects. The underlying browser and its
+        existing tabs stay open.</p>
 
       <h2>Connect a client</h2>
       <p><strong>claude.ai connectors</strong> sign in with OAuth: add the endpoint as a custom connector, leave
