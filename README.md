@@ -18,7 +18,7 @@ Your Playwright test fails. Your AI finds out why, fixes it, and <b>proves the f
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/xsignon-secure/E2E/main/docs/demo.gif" alt="An agent runs the failing checkout test, suggest-fix proposes a locator proven on the page at failure, and the applied fix is re-run and verified green" width="760">
+  <img src="https://raw.githubusercontent.com/xsignon-secure/E2E/main/docs/demo.gif" alt="An agent runs the failing checkout test, suggest-fix proposes a locator proven on the page at failure, and the applied fix is re-run and verified green. Then the button is really gone, and suggest-fix refuses to patch the test and calls it a likely app bug" width="760">
 </p>
 
 > 🟢 **Want the whole job done for you?** [**KeepGreen**](https://github.com/xsignon-secure/keepgreen) is the free AI test agent built on this server. It writes new Playwright tests for the flows nobody tested and fixes the ones that break, in your own GitHub Actions with your own AI key. Start with `npx keepgreen init`.
@@ -592,30 +592,31 @@ logs as text rather than silencing the server.
 
 ## 📊 Benchmark
 
-[`bench/token-benchmark.mjs`](bench/token-benchmark.mjs) breaks a checkout button's test id on a
-storefront page and fixes it two ways: with this server (`run-test` → `suggest-fix` → apply) and
+[`bench/token-benchmark.mjs`](bench/token-benchmark.mjs) breaks a checkout button on a
+storefront page (first its test id, then its text) and fixes it two ways: with this server (`run-test` → `suggest-fix` → apply) and
 with Playwright MCP plus a shell (`playwright test`, `browser_navigate` + `browser_snapshot`, edit,
-re-run). Latest result ([full output](bench/RESULTS.md)):
+re-run). Latest result for the renamed test id ([full output](bench/RESULTS.md)):
 
 | Step | playwright-e2e-mcp (`core` tools) | playwright-e2e-mcp (all tools) | Playwright MCP + shell |
 | --- | ---: | ---: | ---: |
-| Tool definitions the model reads (every request) | 2,433 | 12,762 | 4,558 |
-| Run the failing test | 257 | 257 | 323 |
-| Find the element / propose the fix | 232 | 232 | 2,286 |
+| Tool definitions the model reads (every request) | 2,433 | 12,762 | 4,792 |
+| Run the failing test | 264 | 264 | 330 |
+| Find the element / propose the fix | 232 | 232 | 2,284 |
 | Apply + verify (re-run) | 255 | 255 | 34 |
-| **Total for one fix** | **3,177** | 13,506 | 7,201 |
+| **Total for one fix** | **3,184** | 13,513 | 7,440 |
+| **Total when the button's text changed instead** | **3,256** | 13,585 | 7,456 |
 
 | Looking at the storefront page | Tokens |
 | --- | ---: |
 | `inspect-page` (default: locator map) | **571** |
-| Playwright MCP `browser_navigate` + `browser_snapshot` | 2,286 |
+| Playwright MCP `browser_navigate` + `browser_snapshot` | 2,284 |
 
 Tokens are characters ÷ 4 and count what the model reads (each tool's name, description and input
 schema). Tool definitions are sent with every request, so with all 20 tools loaded they outweigh
 the saving on the work itself: use `--tools=core` when you only fix failing tests, or
 `--tools=auto` to start at 2,601 tokens and load more on request. The Playwright MCP route is a
 lower bound: it assumes the agent picks the right locator from the snapshot on the first try,
-which the server does for it here. Run 2026-11-10 with 0.16.0 and Playwright 1.64.1; re-run with
+which the server does for it here. Run 2026-12-25 with 0.16.2 and Playwright 1.66.1; re-run with
 `npm run build && node bench/token-benchmark.mjs`.
 
 <details>

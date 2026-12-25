@@ -1,11 +1,12 @@
 // Generates the README demo GIF (docs/demo.gif): an agent fixing a broken
-// Playwright locator with run-test → suggest-fix → suggest-fix apply.
+// Playwright locator with run-test → suggest-fix → suggest-fix apply, then
+// suggest-fix refusing to patch the same test when the button is really gone.
 //
 // Every line shown comes from a real run: the script serves the token
 // benchmark's storefront (bench/app.mjs), starts `node dist/index.js` over
-// stdio against bench/project, makes the three tool calls, and pulls the
-// lines it shows out of their actual responses. Only the agent's prompt and
-// the closing caption are written here.
+// stdio against bench/project, makes the tool calls, and pulls the lines it
+// shows out of their actual responses. Only the agent's prompts and the
+// captions are written here.
 //
 // Re-run with: npm run build && node scripts/gen-demo-gif.mjs
 // Requires devDependencies installed (uses @playwright/test's Chromium) and
@@ -13,7 +14,7 @@
 
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,6 +22,7 @@ import { startApp } from '../bench/app.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const project = join(root, 'bench', 'project');
+const specTemplate = join(project, 'tests', 'checkout.spec.ts.txt');
 const spec = join(project, 'tests', 'checkout.spec.ts');
 const out = join(root, 'docs', 'demo.gif');
 
@@ -69,16 +71,15 @@ function startServer(env) {
   };
 }
 
-async function capture() {
-  const app = await startApp();
-  copyFileSync(join(project, 'tests', 'checkout.spec.ts.txt'), spec);
+/** Serve the storefront with `appOptions`, run the failing test, then let `steps` call suggest-fix. */
+async function withFailingTest(appOptions, steps) {
+  const app = await startApp(appOptions);
+  copyFileSync(specTemplate, spec);
   const server = startServer({ BENCH_URL: app.origin, PW_MCP_PROJECT_ROOT: project, PW_MCP_HISTORY: '0', LOG_LEVEL: 'silent' });
   try {
     await server.init();
     const run = await server.call('run-test', { testFiles: ['tests/checkout.spec.ts'], retryOnFailure: false });
-    const fix = await server.call('suggest-fix', {});
-    const applied = await server.call('suggest-fix', { apply: true });
-    return { run, fix, applied };
+    return { run, ...(await steps(server)) };
   } finally {
     server.close();
     app.close();
@@ -86,6 +87,21 @@ async function capture() {
     rmSync(join(project, 'test-results'), { recursive: true, force: true });
   }
 }
+
+/** Scene 1: the test id was renamed, so the test is fixed and verified. */
+const captureFix = () =>
+  withFailingTest({}, async (server) => ({
+    fix: await server.call('suggest-fix', {}),
+    applied: await server.call('suggest-fix', { apply: true }),
+  }));
+
+/** Scene 2: the button is gone, so even apply: true must leave the test alone. */
+const captureRefusal = () =>
+  withFailingTest({ checkoutButton: false }, async (server) => {
+    const refused = await server.call('suggest-fix', { apply: true });
+    if (readFileSync(spec, 'utf8') !== readFileSync(specTemplate, 'utf8')) throw new Error('demo: suggest-fix edited the test for a missing button');
+    return { refused };
+  });
 
 /** The first line of `text` matching `re`; throws so a changed output can't silently produce a wrong GIF. */
 function pick(text, re, what) {
@@ -97,16 +113,36 @@ function pick(text, re, what) {
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
 
-function scenes({ run, fix, applied }) {
+function runBlock(run) {
   const stats = run.split('\n').find((l) => /^\|\s*\d+\s*\|/.test(l));
   if (!stats) throw new Error(`demo: no stats row in run-test output:\n${run}`);
   const [passed, failed] = stats.split('|').map((c) => c.trim()).filter(Boolean);
-  const runBlock = [
+  return [
     `<div class="tool">● run-test <span class="arg">tests/checkout.spec.ts</span></div>`,
     `<div class="res"><span class="red">${md(pick(run, /^## Playwright run/, 'run heading').replace(/^## /, ''))}</span> · ${passed} passed · ${failed} failed</div>`,
     `<div class="res dim">${md(pick(run, /^TimeoutError|^Error/, 'error'))}</div>`,
     `<div class="res dim">${md(pick(run, /waiting for/, 'call log').replace(/^- /, ''))}</div>`,
   ];
+}
+
+/** Type the prompt, then reveal each tool call's lines one at a time, then the caption. */
+function sceneFrames({ prompt, blocks, caption, holdMs, captionMs }) {
+  const frames = [];
+  for (const n of [0, 9, 18, 27, prompt.length]) frames.push({ prompt: prompt.slice(0, n), lines: [], ms: n === prompt.length ? 700 : 140 });
+  const shown = [];
+  for (const block of blocks) {
+    for (const [i, line] of block.entries()) {
+      shown.push(line);
+      frames.push({ prompt, lines: [...shown], ms: i === block.length - 1 ? 1200 : 350 });
+    }
+    shown.push('<div class="gap"></div>');
+  }
+  frames.at(-1).ms = holdMs;
+  frames.push({ prompt, lines: [...shown], caption, ms: captionMs });
+  return frames;
+}
+
+function fixScene({ run, fix, applied }) {
   const fixBlock = [
     `<div class="tool">● suggest-fix</div>`,
     `<div class="res">${md(pick(fix, /^### Proposed locator fix/, 'fix heading').replace(/^### /, ''))}</div>`,
@@ -118,21 +154,28 @@ function scenes({ run, fix, applied }) {
     `<div class="res">${md(pick(applied, /^\*\*Applied\*\*/, 'applied'))}</div>`,
     `<div class="res green">${md(pick(applied, /Verified/, 'verified').replace(/^### /, ''))}</div>`,
   ];
-  const prompt = 'The checkout test is failing. Fix it.';
-  const frames = [];
-  // Type the prompt, then reveal each tool call's lines one at a time.
-  for (const n of [0, 9, 18, 27, prompt.length]) frames.push({ prompt: prompt.slice(0, n), lines: [], ms: n === prompt.length ? 700 : 140 });
-  const shown = [];
-  for (const block of [runBlock, fixBlock, applyBlock]) {
-    for (const [i, line] of block.entries()) {
-      shown.push(line);
-      frames.push({ prompt, lines: [...shown], ms: i === block.length - 1 ? 1600 : 450 });
-    }
-    shown.push('<div class="gap"></div>');
-  }
-  frames.at(-1).ms = 2600;
-  frames.push({ prompt, lines: [...shown], caption: true, ms: 3200 });
-  return frames;
+  return sceneFrames({
+    prompt: 'The checkout test is failing. Fix it.',
+    blocks: [runBlock(run), fixBlock, applyBlock],
+    caption: 'fixes are re-run before they are kept',
+    holdMs: 1600,
+    captionMs: 2200,
+  });
+}
+
+function refusalScene({ run, refused }) {
+  const refusalBlock = [
+    `<div class="tool">● suggest-fix <span class="arg">apply: true</span></div>`,
+    `<div class="res">${md(pick(refused, /^\*\*No confident replacement/, 'refusal'))}</div>`,
+    `<div class="res amber">${md(pick(refused, /most likely \*\*missing\*\*/, 'app bug'))}</div>`,
+  ];
+  return sceneFrames({
+    prompt: 'It is failing again. Fix it.',
+    blocks: [runBlock(run), refusalBlock],
+    caption: 'real app bugs are reported, not patched over',
+    holdMs: 3000,
+    captionMs: 2600,
+  });
 }
 
 const page = ({ prompt, lines, caption }) => `<!doctype html><meta charset="utf-8">
@@ -152,6 +195,7 @@ const page = ({ prompt, lines, caption }) => `<!doctype html><meta charset="utf-
   .dim { color: #8b949e; }
   .red { color: #ff7b72; font-weight: 700; }
   .green { color: #7ee787; font-weight: 700; }
+  .amber { color: #e3b341; }
   .diff { font-size: 13.5px; }
   .del { color: #ffa198; } .add { color: #7ee787; }
   .gap { height: 10px; }
@@ -166,10 +210,11 @@ const page = ({ prompt, lines, caption }) => `<!doctype html><meta charset="utf-
   <div class="bar"><i></i><i></i><i></i><span>AI agent + playwright-e2e-mcp</span></div>
   <div class="prompt"><b>&gt;</b> ${esc(prompt)}${lines.length ? '' : '<span class="cursor"></span>'}</div>
   ${lines.join('\n  ')}
-  ${caption ? '<div class="caption"><span class="name">playwright-e2e-mcp · fixes are re-run before they are kept</span><span class="cmd">npx -y playwright-e2e-mcp</span></div>' : ''}
+  ${caption ? `<div class="caption"><span class="name">playwright-e2e-mcp · ${esc(caption)}</span><span class="cmd">npx -y playwright-e2e-mcp</span></div>` : ''}
 </div>`;
 
-const frames = scenes(await capture());
+// One after the other: both scenes use the same spec file.
+const frames = [...fixScene(await captureFix()), ...refusalScene(await captureRefusal())];
 const dir = mkdtempSync(join(tmpdir(), 'pw-mcp-gif-'));
 const browser = await chromium.launch(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {});
 try {
