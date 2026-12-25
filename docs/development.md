@@ -163,8 +163,8 @@ job requests for itself; if it is refused, the run names the setting to change.
 ## Verifying a published release
 
 ```bash
-git checkout v0.16.2 && npm ci && npm run mcpb
-npm run release:verify -- v0.16.2
+git checkout v0.16.3 && npm ci && npm run mcpb
+npm run release:verify -- v0.16.3
 ```
 
 The release notes promise that the tag rebuilds the published bundle byte for
@@ -263,5 +263,5 @@ docker build -t playwright-e2e-mcp .                                            
 ```
 
 The image is based on `mcr.microsoft.com/playwright:v1.66.1-noble`, so its
-browsers match Playwright 1.64. Mount your project at `/work`; its own
+browsers match Playwright 1.66. Mount your project at `/work`; its own
 `node_modules` provide `@playwright/test`.
