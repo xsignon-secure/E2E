@@ -1,8 +1,10 @@
 name: Publish to npm
 
-# Publishes the package with npm provenance on every release tag. Needs an
-# NPM_TOKEN repository secret (an npm automation token); without it the job
-# says so and stops, so tagging never fails just because npm is not set up.
+# Publishes the package with npm provenance on every release tag. npm trusts
+# this workflow file directly (trusted publishing, OIDC), so there is no token
+# to store: npmjs.com > package > Settings > Trusted publishing must list
+# xsignon-secure / E2E / publish-npm.yml with `npm publish` allowed. Renaming
+# this file breaks that link. Forks skip the job.
 
 on:
   push:
@@ -15,11 +17,12 @@ permissions:
 jobs:
   publish:
     name: npm publish --provenance
+    if: github.repository == 'xsignon-secure/E2E'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write # npm provenance attestation
+      id-token: write # npm sign-in (trusted publishing) and provenance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,13 +44,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::notice title=npm::NPM_TOKEN is not set; skipping npm publish."
-            exit 0
-          fi
+          trap 'echo "::error title=npm publish failed::If the log shows a sign-in error (ENEEDAUTH, 401, 403 or 404), check the trusted publisher on npmjs.com, then re-run this job."' ERR
           # Only the newest stable release takes `latest`: two tags pushed at
           # once, or a patch for an older line, must not move it backwards.
           VERSION=$(jq -r '.version' package.json)
