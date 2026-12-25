@@ -45,4 +45,8 @@ places: `package.json`, `server.json`, `action.yml`, the plugin and extension ma
 templates, the skill and the docs), add `release-notes/v<version>.md`, merge, and push the
 `v<version>` tag. CI publishes npm, the MCP Registry, the Docker image and the GitHub release.
 
+npm accepts the release through trusted publishing: the package settings on npmjs.com name
+this repository and `publish-npm.yml`, and no npm token is stored. A new trusted publisher
+expires unless a release succeeds within 2 days, so add it just before pushing a tag.
+
 By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).
