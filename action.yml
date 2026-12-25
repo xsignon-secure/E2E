@@ -1,5 +1,5 @@
 name: Playwright E2E diagnosis
-description: Run Playwright tests and post a diagnosis to the PR: failing file:line, failure kind, flaky verdict and fix diffs.
+description: Run Playwright tests and post a diagnosis to the PR with failing file:line, failure kind, flaky verdict and fix diffs
 author: xsignon-secure
 branding:
   icon: check-circle
@@ -47,7 +47,7 @@ inputs:
     default: 'true'
   version:
     description: playwright-e2e-mcp version to run from npm
-    default: 0.16.2
+    default: 0.16.3
   github-token:
     description: Token for the PR comment (needs pull-requests write)
     default: ${{ github.token }}

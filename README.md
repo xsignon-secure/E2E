@@ -216,8 +216,9 @@ a repository's `.agents/` on first run.
 <summary><b>ChatGPT, claude.ai and other remote-only clients</b></summary>
 
 Some clients only accept a remote HTTPS server. This repo ships a Streamable HTTP bridge you
-can host for free on Vercel, with OAuth sign-in for claude.ai connectors (dynamic registration
-and Client ID Metadata Documents). See [Hosted endpoint](docs/hosted-endpoint.md). On Vercel the
+can host for free on Vercel, with OAuth sign-in for claude.ai connectors, Claude Code, Codex and
+Cursor. The access key it asks for is the `PW_MCP_HTTP_TOKEN` you set on your own deployment;
+the local install never asks for one. See [Hosted endpoint](docs/hosted-endpoint.md). On Vercel the
 page tools (inspect a page, check selectors, accessibility and Web Vitals audits) run on a
 bundled Chromium against public URLs. Running and fixing your own tests needs your project, so
 use the local install for that.
@@ -232,8 +233,8 @@ use the local install for that.
 | Skill only, any agent | `npx skills add xsignon-secure/E2E` |
 | MCP Registry | `io.github.xsignon-secure/E2E` ([listing](https://registry.modelcontextprotocol.io/)); registry-aware clients find it there |
 | Docker | `docker run -i --rm -v "$PWD:/work" ghcr.io/xsignon-secure/playwright-e2e-mcp` (published on each release; see [Development](docs/development.md#docker)) |
-| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.16.2` (pin a release tag) |
-| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.16.2/playwright-e2e-mcp-0.16.2.tgz` |
+| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.16.3` (pin a release tag) |
+| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.16.3/playwright-e2e-mcp-0.16.3.tgz` |
 | Local checkout | `"command": "node", "args": ["/path/to/E2E/dist/index.js"]` |
 
 </details>
@@ -462,7 +463,7 @@ steps:
   - uses: actions/setup-node@v6
     with: { node-version: 24 }
   - run: npm ci && npx playwright install --with-deps chromium
-  - uses: xsignon-secure/E2E@v0.16.2
+  - uses: xsignon-secure/E2E@v0.16.3
     with:
       flaky-runs: 3      # 0 skips the flaky verdict
       suggest: 2         # suggest-fix diffs for the first 2 failures
@@ -651,6 +652,9 @@ a test.
 
 ## 🆕 Recent releases
 
+- **0.16.3:** the GitHub Action loads again (its `action.yml` was not valid YAML since 0.3.2, so
+  update the tag you pin), Claude Code, Codex and Cursor can sign in to a token-protected hosted
+  endpoint, and Playwright 1.66.1.
 - **0.16.2:** the self-hosted history server appends each upload to a journal instead of
   rewriting the whole file, the history server image moves to Node 26, per-client setup for
   Windsurf, Cline and Zed, and dev-only dependency security fixes.

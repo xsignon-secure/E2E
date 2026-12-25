@@ -198,8 +198,5 @@ in the same way as the Node live reporter. The result has the same shape as a No
 `get-failure` reads pytest-playwright's traces with the same trace reader, and the heal guard
 and `check-mocks` read `.py` files. `suggest-fix` converts Python locators to the TypeScript
 form the healer works on and back (`src/utils/python-locator.ts`), so `.py` specs get the same
-verified fixes. Flaky diagnosis is still Node only.
-
-## Roadmap
-
-- Python: flaky diagnosis through pytest-repeat.
+verified fixes. `diagnose-flaky` starts one pytest process per run and uses pytest-xdist for
+`isolate`; its `order` check relies on Playwright's shuffle, so that part is Node only.

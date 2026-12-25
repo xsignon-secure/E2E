@@ -40,8 +40,9 @@ npm run e2e     # build + live MCP ↔ Playwright integration suite
 
 ## Releases
 
-Maintainers bump the version in `package.json`, `server.json`, `gemini-extension.json` and
-`.claude-plugin/plugin.json`, add `release-notes/v<version>.md`, merge, and push the
-`v<version>` tag. CI publishes npm, the MCP Registry and the GitHub release.
+Maintainers bump the version everywhere it is pinned (`git grep -F <old version>` finds the
+places: `package.json`, `server.json`, `action.yml`, the plugin and extension manifests, the CI
+templates, the skill and the docs), add `release-notes/v<version>.md`, merge, and push the
+`v<version>` tag. CI publishes npm, the MCP Registry, the Docker image and the GitHub release.
 
 By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).
