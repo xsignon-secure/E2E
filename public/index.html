@@ -62,8 +62,7 @@
       <h2>Use an existing Chrome with the local server</h2>
       <p>Set <code>PW_MCP_CONNECT</code> in the environment of your local stdio server. Prefix the
         browser endpoint with <code>cdp:</code>. Use a local Chrome debugging URL or the complete
-        WebSocket URL from a service such as a
-        <a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser virtual browser</a>.
+        WebSocket URL from a remote browser service.
         Keep any credentials in the endpoint private.</p>
       <pre class="wrap">PW_MCP_CONNECT="cdp:$BROWSER_CDP_URL" npx -y playwright-e2e-mcp</pre>
       <p>Call <code>inspect-page</code> from your MCP client with a URL the connected browser can reach.
