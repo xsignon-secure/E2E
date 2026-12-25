@@ -104,7 +104,15 @@ function routeOf(url: URL): string {
   return url.pathname;
 }
 
-/** https anywhere, or http on a loopback host (native and CLI clients). */
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * App-link callbacks accepted by exact match. Any program can claim a custom
+ * scheme, so each one is listed here instead of allowing schemes in general.
+ */
+const APP_REDIRECT_URIS = ['cursor://anysphere.cursor-mcp/oauth/callback'];
+
+/** https anywhere, http on a loopback host (native and CLI clients), or a known app link. */
 export function isAllowedRedirectUri(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_REDIRECT_URI_LENGTH) return false;
   let url: URL;
@@ -115,14 +123,34 @@ export function isAllowedRedirectUri(value: unknown): value is string {
   }
   if (url.hash) return false;
   if (url.protocol === 'https:') return true;
-  return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (APP_REDIRECT_URIS.includes(value)) return true;
+  return url.protocol === 'http:' && LOOPBACK_HOSTS.includes(url.hostname);
+}
+
+/**
+ * True when `requested` is one of the client's redirect URIs. The match is
+ * exact, except that an http loopback URI may use any port: native clients
+ * (Claude Code, Codex) listen on a port the OS picks at sign-in, so they
+ * cannot list it in advance (RFC 8252 section 7.3).
+ */
+function matchesRedirectUri(requested: string, registered: string[]): boolean {
+  if (registered.includes(requested)) return true;
+  if (!isAllowedRedirectUri(requested)) return false;
+  const withoutPort = (value: string): string | undefined => {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.includes(url.hostname)) return undefined;
+    url.port = '';
+    return url.href;
+  };
+  const target = withoutPort(requested);
+  return target !== undefined && registered.some((uri) => withoutPort(uri) === target);
 }
 
 /** True when `value`'s host is in the allowlist (empty allows every host). */
 export function isAllowedRedirectHost(value: string, hosts: string[]): boolean {
   if (hosts.length === 0) return true;
   const host = new URL(value).hostname.toLowerCase();
-  if (['localhost', '127.0.0.1', '[::1]'].includes(host)) return true;
+  if (LOOPBACK_HOSTS.includes(host)) return true;
   return hosts.some((allowed) => {
     const entry = allowed.trim().toLowerCase();
     return entry.startsWith('.') ? host.endsWith(entry) : host === entry;
@@ -276,7 +304,7 @@ export function createOAuthServer(options: OAuthOptions): OAuthServer {
     }
     const uris = body.redirect_uris;
     if (!Array.isArray(uris) || uris.length === 0 || uris.length > MAX_REDIRECT_URIS || !uris.every(isAllowedRedirectUri)) {
-      return oauthError(400, 'invalid_redirect_uri', 'redirect_uris must be https URLs, or http on localhost.');
+      return oauthError(400, 'invalid_redirect_uri', 'redirect_uris must be https URLs, http on localhost, or a supported app link.');
     }
     if (!uris.every((uri) => isAllowedRedirectHost(uri, redirectHosts))) {
       return oauthError(400, 'invalid_redirect_uri', 'This server only accepts apps that return to the hosts it allows.');
@@ -317,7 +345,7 @@ export function createOAuthServer(options: OAuthOptions): OAuthServer {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
         'x-frame-options': 'DENY',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'",
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:* cursor:; frame-ancestors 'none'",
         'referrer-policy': 'no-referrer',
       },
     });
@@ -345,7 +373,7 @@ export function createOAuthServer(options: OAuthOptions): OAuthServer {
       return page(400, 'Sign-in failed', '<h1>Unknown client</h1><p>This app is not registered with the server. Try connecting again.</p>');
     }
     const redirectUri = params.get('redirect_uri') ?? (registered.redirectUris.length === 1 ? registered.redirectUris[0] : '');
-    if (!registered.redirectUris.includes(redirectUri)) {
+    if (!matchesRedirectUri(redirectUri, registered.redirectUris)) {
       return page(400, 'Sign-in failed', '<h1>Invalid redirect</h1><p>The return address does not match the registered app.</p>');
     }
     const state = params.get('state') ?? '';

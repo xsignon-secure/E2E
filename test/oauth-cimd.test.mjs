@@ -199,3 +199,58 @@ test('PW_MCP_OAUTH_CIMD=0 turns metadata documents off; registered clients still
   const page = await oauth.handle(authorizeRequest(registered.client_id, challenge));
   assert.equal(page.status, 200);
 });
+
+// The document Claude Code publishes: loopback redirects without a port.
+const NATIVE_ID = 'https://native.example.com/client-metadata';
+const NATIVE_DOCUMENT = {
+  client_id: NATIVE_ID,
+  client_name: 'Native App',
+  redirect_uris: ['http://localhost/callback', 'http://127.0.0.1/callback'],
+  application_type: 'native',
+  token_endpoint_auth_method: 'none',
+};
+
+test('a native client signs in from any loopback port (RFC 8252 section 7.3)', async () => {
+  for (const redirectUri of ['http://localhost:53124/callback', 'http://127.0.0.1:40111/callback']) {
+    const oauth = server({ documents: { [NATIVE_ID]: NATIVE_DOCUMENT } });
+    const { verifier, challenge } = pkce();
+    const extra = { redirect_uri: redirectUri };
+    assert.equal((await oauth.handle(authorizeRequest(NATIVE_ID, challenge, { extra }))).status, 200);
+    const redirect = await oauth.handle(authorizeRequest(NATIVE_ID, challenge, { post: true, extra }));
+    assert.equal(redirect.status, 302);
+    const location = new URL(redirect.headers.get('location'));
+    assert.equal(`${location.origin}${location.pathname}`, redirectUri);
+    const redeem = (redirect_uri) =>
+      oauth.handle(tokenRequest({ grant_type: 'authorization_code', code: location.searchParams.get('code'), redirect_uri, client_id: NATIVE_ID, code_verifier: verifier }));
+    // The code stays bound to the exact address, port included.
+    assert.equal((await redeem('http://localhost:1/callback')).status, 400);
+    const tokens = await (await redeem(redirectUri)).json();
+    assert.ok(oauth.verifyAccessToken(`Bearer ${tokens.access_token}`));
+  }
+});
+
+test('only the port of a loopback redirect may differ', async () => {
+  const documents = {
+    [NATIVE_ID]: NATIVE_DOCUMENT,
+    [CLIENT_ID]: DOCUMENT,
+  };
+  const otherPort = new URL(REDIRECT);
+  otherPort.port = '8443';
+  const cases = [
+    [NATIVE_ID, 'http://localhost:53124/other'],
+    [NATIVE_ID, 'http://localhost:53124/callback?next=x'],
+    [NATIVE_ID, 'http://localhost:53124/callback#x'],
+    [NATIVE_ID, 'http://user@localhost:53124/callback'],
+    [NATIVE_ID, 'https://localhost:53124/callback'],
+    [NATIVE_ID, 'http://[::1]:53124/callback'],
+    [NATIVE_ID, 'http://localhost.evil.test:53124/callback'],
+    [NATIVE_ID, 'http://evil.test:53124/callback'],
+    [NATIVE_ID, 'not a url'],
+    [CLIENT_ID, otherPort.href],
+  ];
+  for (const [clientId, redirect_uri] of cases) {
+    const res = await server({ documents }).handle(authorizeRequest(clientId, pkce().challenge, { post: true, extra: { redirect_uri } }));
+    assert.equal(res.status, 400, redirect_uri);
+    assert.equal(res.headers.get('location'), null);
+  }
+});

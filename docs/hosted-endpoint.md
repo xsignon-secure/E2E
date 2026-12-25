@@ -67,7 +67,9 @@ app you are connecting.
 Document: their `client_id` is an https URL (for example
 `https://app.example.com/oauth/client.json`), and the bridge fetches the small
 JSON document there to learn the app's name and where it may send you back.
-The document's `client_id` must equal its URL, it must list its redirect URIs,
+The document's `client_id` must equal its URL, it must list its redirect URIs
+(the return address must match one exactly, except that `http` on localhost may use
+any port, because Claude Code and Codex pick a free port at each sign-in),
 and it must be a public client (no secret). The fetch is fenced: https only, no
 redirects, never to a private, loopback or cloud-metadata address, 5 seconds
 and 16 KB at most, and a good document is cached for its `max-age` (5 minutes
@@ -83,6 +85,8 @@ own, so for a public deployment also add a rate-limit rule for `/oauth/authorize
 and `/api/mcp` in the Vercel Firewall. To accept only known apps, set
 `PW_MCP_OAUTH_REDIRECT_HOSTS` (for example `claude.ai,chatgpt.com`); registration
 and metadata documents are then refused for any app that returns users elsewhere.
+Localhost is always allowed. Cursor returns through an app link, so to keep it working
+add `anysphere.cursor-mcp,www.cursor.com` to the list.
 
 **Signing clients out.** Sign-ins carry no server-side state, so one client
 cannot be signed out on its own: changing `PW_MCP_HTTP_TOKEN` signs out every

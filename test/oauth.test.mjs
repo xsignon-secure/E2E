@@ -148,6 +148,28 @@ test('registration accepts https and loopback redirects only', async () => {
   assert.equal(isAllowedRedirectUri('http://localhost:6274/oauth/callback'), true);
 });
 
+test('Cursor can sign in with its app link; other custom schemes are refused', async () => {
+  const cursor = 'cursor://anysphere.cursor-mcp/oauth/callback';
+  const { res, body: client } = await register([cursor, 'https://www.cursor.com/agents/mcp/oauth/callback', 'http://localhost:8787/callback']);
+  assert.equal(res.status, 201);
+  const params = authorizeParams(client.client_id, pkce().challenge, { redirect_uri: cursor });
+  const page = await fetch(`${base}/oauth/authorize?${params}`);
+  assert.equal(page.status, 200);
+  // Browsers apply form-action to the redirect that follows the sign-in form.
+  assert.match(page.headers.get('content-security-policy'), /form-action [^;]*\bcursor:/);
+  const signedIn = await fetch(`${base}/oauth/authorize`, {
+    method: 'POST',
+    redirect: 'manual',
+    body: new URLSearchParams([...new URLSearchParams(params), ['access_key', TOKEN]]),
+  });
+  assert.equal(signedIn.status, 302);
+  assert.ok(signedIn.headers.get('location').startsWith(`${cursor}?code=`));
+
+  for (const uri of ['cursor://evil.extension/oauth/callback', `${cursor}/x`, 'myapp://callback']) {
+    assert.equal(isAllowedRedirectUri(uri), false, uri);
+  }
+});
+
 test('the authorize page asks for the access key and names the app', async () => {
   const { body: client } = await register();
   const res = await fetch(`${base}/oauth/authorize?${authorizeParams(client.client_id, pkce().challenge)}`);
