@@ -21,4 +21,6 @@ arrived in 0.11.0; `check-mocks`, the hydration notes in `inspect-page`,
 pytest support arrived in 0.12.0; `load-report` with a CI run URL, `connect` and
 Python fixes in `suggest-fix` arrived in 0.13.0; `run-test` `changed`, `suggest-fix`
 `verifyAllProjects`, visual `mask`, `blockResources` and `offline` arrived in 0.14.0;
-pytest support in `diagnose-flaky`, `audit-tests` and `generate-e2e-test` arrived in 0.15.0.
+pytest support in `diagnose-flaky`, `audit-tests` and `generate-e2e-test` arrived in 0.15.0;
+the full report in structured results (`report`), step counts (`actions`) and the
+offending elements of accessibility violations arrived in 0.17.0.
