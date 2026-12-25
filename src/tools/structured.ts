@@ -36,7 +36,7 @@ const runSchema = z.object({
   quarantined: z.number().int().optional().describe('failures covered by an active quarantine entry (they do not fail the run)'),
 });
 
-const errorSchema = z.object({ kind: z.string(), message: z.string(), hint: z.string().optional() });
+const errorSchema = z.object({ kind: z.string(), message: z.string(), hint: z.string().optional(), details: z.string().optional() });
 
 const verdictSchema = z.enum(['NOT REPRODUCING', 'FLAKY', 'CONSISTENTLY FAILING', 'NO TESTS RAN']);
 
@@ -55,6 +55,7 @@ const fixSchema = z.object({
 export const toolOutputSchema = z.object({
   ok: z.boolean().describe('false when the call failed (see error) or the tests it ran failed'),
   error: errorSchema.optional(),
+  report: z.string().optional().describe('the full result as Markdown'),
   // run-test, get-run-status
   run: runSchema.optional(),
   runId: z.string().optional(),
@@ -86,8 +87,10 @@ export const toolOutputSchema = z.object({
   verified: z.boolean().optional(),
   // audit-accessibility
   violations: z
-    .array(z.object({ id: z.string(), impact: z.string(), help: z.string(), helpUrl: z.string(), count: z.number().int() }))
+    .array(z.object({ id: z.string(), impact: z.string(), help: z.string(), helpUrl: z.string(), count: z.number().int(), elements: z.array(z.string()).describe('locators of the offending elements (first 10)') }))
     .optional(),
+  // page tools: the steps in `actions` that ran
+  actions: z.object({ passed: z.number().int(), total: z.number().int() }).optional(),
   // audit-performance
   metrics: z
     .array(
@@ -178,11 +181,11 @@ const TOOL_FIELDS: Readonly<Record<string, ReadonlyArray<keyof StructuredResult>
   'list-tests': ['tests', 'total', 'truncated'],
   'diagnose-flaky': ['verdict', 'tests'],
   'suggest-fix': ['fix', 'applied', 'verified', 'declined'],
-  'audit-accessibility': ['url', 'violations'],
-  'audit-performance': ['url', 'metrics'],
+  'audit-accessibility': ['url', 'actions', 'violations'],
+  'audit-performance': ['url', 'actions', 'metrics'],
   'audit-tests': ['findings', 'total', 'truncated', 'applied', 'verified'],
   'bisect-failure': ['status', 'firstBad', 'steps'],
-  'validate-selector': ['url', 'valid', 'matches', 'locator', 'httpStatus'],
+  'validate-selector': ['url', 'actions', 'valid', 'matches', 'locator', 'httpStatus'],
   'save-login': ['status', 'valid', 'path', 'url', 'expiresAt'],
   'check-test-change': ['status', 'findings', 'total'],
   'check-mocks': ['status', 'findings', 'total'],
@@ -198,7 +201,7 @@ const TOOL_FIELDS: Readonly<Record<string, ReadonlyArray<keyof StructuredResult>
 export function outputSchemaFor(toolName: string) {
   const fields = TOOL_FIELDS[toolName];
   if (!fields) return undefined;
-  const mask: Partial<Record<keyof StructuredResult, true>> = { ok: true, error: true };
+  const mask: Partial<Record<keyof StructuredResult, true>> = { ok: true, error: true, report: true };
   for (const field of fields) mask[field] = true;
   return toolOutputSchema.pick(mask as Record<keyof StructuredResult, true>);
 }

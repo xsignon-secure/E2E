@@ -27,6 +27,9 @@ import {
   resolveProjectRoot,
   runBrowserScript,
   toolError,
+  describeSteps,
+  stepsBeforeFailure,
+  stepsData,
   toolText,
   type BrowserScriptData,
   type NetworkProfile,
@@ -296,6 +299,8 @@ export function renderPerformance(
     spread?: { lcp: [number, number] };
     stateLine?: string;
     routeLines?: string[];
+    /** Page steps the caller asked for. */
+    steps?: number;
   },
 ): string {
   const scan = data.perf!;
@@ -324,7 +329,7 @@ export function renderPerformance(
     `**URL:** ${url}${data.finalUrl && data.finalUrl !== url ? ` → ${data.finalUrl}` : ''}  |  **Profile:** ${options.profile}  |  **Runs:** ${options.runs}${options.runs > 1 ? ' (median)' : ''}`,
   );
   if (options.stateLine) lines.push(`**Page state:** ${options.stateLine}`);
-  if (data.actionsDone?.length) lines.push(`**Steps run:** ${data.actionsDone.join('; ')}`);
+  lines.push(...describeSteps(options.steps ?? data.actionsDone?.length, data.actionsDone));
   lines.push('');
 
   lines.push(`| Metric | Value | Rating |${budgets ? ' Budget |' : ''}`, `| --- | --- | --- |${budgets ? ' --- |' : ''}`);
@@ -435,7 +440,7 @@ export const auditPerformanceTool = {
           { timeoutMs, signal: ctx.signal },
         );
         if (!outcome.ok || !outcome.data?.perf) {
-          const done = outcome.actionsDone?.length ? `\n\nSteps completed before the failure: ${outcome.actionsDone.join('; ')}` : '';
+          const done = stepsBeforeFailure(args.actions?.length, outcome.actionsDone);
           return toolError(
             outcome.kind ?? 'UNKNOWN',
             `Could not measure ${url}${runs > 1 ? ` (run ${run} of ${runs})` : ''}: ${outcome.error ?? 'no performance data'}${done}`,
@@ -452,6 +457,7 @@ export const auditPerformanceTool = {
         budgets: args.budgets,
         profile,
         runs,
+        steps: args.actions?.length,
         spread,
         stateLine: describePageState(state, root),
         routeLines: describeRouteHits(state, data.routeHits),
@@ -462,6 +468,7 @@ export const auditPerformanceTool = {
       return toolText(text, {
         ok: !rows.some((row) => row.overBudget || row.rating === 'poor'),
         url,
+        ...stepsData(args.actions?.length, data.actionsDone),
         metrics: rows.map((row) => ({
           id: row.spec.id,
           ...(row.value !== undefined ? { value: row.value } : {}),

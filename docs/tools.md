@@ -10,7 +10,9 @@ Every argument of the twenty tools, with example output. The short list is in th
 Every result carries a JSON object (`structuredContent`) next to the Markdown, so an
 agent or app can read verdicts, counts and `file:line` positions without parsing text.
 All of them have `ok` (`false` when the call failed or the tests it ran failed) and,
-on a failed call, `error: { kind, message, hint }`. These tools add their own fields,
+on a failed call, `error: { kind, message, hint, details }`. Every successful result also has
+`report`, the same Markdown as the text, because some clients (Claude Code, for example) show
+the model only the structured part. If yours shows both, `PW_MCP_RESULT_REPORT=0` drops it. These tools add their own fields,
 described by each tool's `outputSchema`:
 
 | Tool | Fields |
@@ -20,13 +22,14 @@ described by each tool's `outputSchema`:
 | `list-tests` | `tests[]` (`file`, `line`, `title`, `project`), `total`, `truncated` |
 | `diagnose-flaky` | `verdict` (the worst one), `tests[]` with `verdict`, `passed`, `failed` per test |
 | `suggest-fix` | `fix` (`file`, `line`, `before`, `after`, `kind`, `confidence`, `why`, `alternatives`), `applied`, `verified`, `declined` |
-| `audit-accessibility` | `url`, `violations[]` (`id`, `impact`, `help`, `helpUrl`, `count`) |
-| `audit-performance` | `url`, `metrics[]` (`id`, `value`, `unit`, `rating`, `budget`, `overBudget`) |
+| `audit-accessibility` | `url`, `actions`, `violations[]` (`id`, `impact`, `help`, `helpUrl`, `count`, `elements`: locators of the first 10) |
+| `audit-performance` | `url`, `actions`, `metrics[]` (`id`, `value`, `unit`, `rating`, `budget`, `overBudget`) |
 | `audit-tests` | `findings[]` (`file`, `line`, `rule`, `severity`, `message`, `fix`, `test`), `total`, `truncated`, `applied`, `verified` |
 | `bisect-failure` | `status` (`found`, `ambiguous`, `max-steps`, `not-failing`, `good-fails`), `firstBad` (`sha`, `subject`, `author`, `date`, `files`), `steps[]` (`commit`, `verdict`, `note`) |
-| `validate-selector` | `url`, `valid`, `matches`, `locator` (a verified unique locator when exactly one element matches), `httpStatus` |
+| `validate-selector` | `url`, `actions`, `valid`, `matches`, `locator` (a verified unique locator when exactly one element matches), `httpStatus` |
 
-`inspect-page` adds `url`, `matches` and `httpStatus` without declaring a schema.
+`inspect-page` adds `url`, `actions`, `matches` and `httpStatus` without declaring a schema.
+`actions` is `{ passed, total }`, the page steps that ran, and is there when you passed steps.
 
 Error kinds tell an agent what to do next: `INVALID_INPUT` (fix the arguments),
 `INVALID_PATH` (a file or folder outside the project or missing), `TIMEOUT` (an element never

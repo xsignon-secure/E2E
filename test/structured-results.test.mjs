@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMcpHttpHandler } from '../dist/http.js';
 import { outputSchemaFor, runData, toolOutputSchema } from '../dist/tools/structured.js';
-import { toolError, toolText } from '../dist/tools/shared.js';
+import { describeSteps, stepsBeforeFailure, stepsData, toolError, toolText, withReport } from '../dist/tools/shared.js';
 
 const TOKEN = 'structured-test-token-0123456789';
 
@@ -74,7 +74,7 @@ test('only tools with their own fields declare a schema', () => {
   }
   assert.equal(outputSchemaFor('inspect-page'), undefined);
   // Each schema keeps only its tool's fields.
-  assert.deepEqual(Object.keys(outputSchemaFor('suggest-fix').shape).sort(), ['applied', 'declined', 'error', 'fix', 'ok', 'verified']);
+  assert.deepEqual(Object.keys(outputSchemaFor('suggest-fix').shape).sort(), ['applied', 'declined', 'error', 'fix', 'ok', 'report', 'verified']);
 });
 
 test('toolText and toolError carry the envelope', () => {
@@ -99,5 +99,42 @@ test('tools/list advertises the schemas, and PW_MCP_OUTPUT_SCHEMAS=0 drops them'
     assert.ok(lean.every((t) => t.outputSchema === undefined));
   } finally {
     delete process.env.PW_MCP_OUTPUT_SCHEMAS;
+  }
+});
+
+test('withReport puts the Markdown where clients that show only structured data see it', () => {
+  assert.deepEqual(withReport(toolText('## hi', { total: 2 })).structuredContent, { ok: true, total: 2, report: '## hi' });
+  const error = toolError('TIMEOUT', 'slow', undefined, 'stderr tail');
+  assert.equal(withReport(error).structuredContent.report, undefined);
+  assert.equal(error.structuredContent.error.details, 'stderr tail');
+  process.env.PW_MCP_RESULT_REPORT = '0';
+  try {
+    assert.equal(withReport(toolText('hi')).structuredContent.report, undefined);
+  } finally {
+    delete process.env.PW_MCP_RESULT_REPORT;
+  }
+});
+
+test('page steps are confirmed with a count', () => {
+  assert.deepEqual(describeSteps(2, ['click A', 'fill B']), ['**Steps:** 2 of 2 passed: click A; fill B']);
+  assert.deepEqual(stepsData(2, ['click A', 'fill B']), { actions: { passed: 2, total: 2 } });
+  assert.deepEqual(describeSteps(undefined, undefined), []);
+  assert.deepEqual(stepsData(0, []), {});
+  assert.match(stepsBeforeFailure(3, ['click A']), /\(1 of 3\): click A/);
+});
+
+test('the hosted endpoint does not offer browsers it cannot launch', async () => {
+  const props = async () => Object.fromEntries((await listTools()).map((t) => [t.name, Object.keys(t.inputSchema.properties)]));
+  const local = await props();
+  assert.ok(['browser', 'channel', 'connect'].every((name) => local['inspect-page'].includes(name)));
+  process.env.PW_MCP_SERVERLESS_CHROMIUM = '1';
+  try {
+    const hosted = await props();
+    for (const tool of ['inspect-page', 'validate-selector', 'audit-accessibility', 'audit-performance']) {
+      assert.deepEqual(hosted[tool].filter((name) => ['browser', 'channel', 'connect'].includes(name)), [], tool);
+    }
+    assert.ok(hosted['run-test'].includes('browser'), 'other tools keep their own browser argument');
+  } finally {
+    delete process.env.PW_MCP_SERVERLESS_CHROMIUM;
   }
 });

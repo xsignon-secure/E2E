@@ -28,6 +28,9 @@ import {
   resolveProjectRoot,
   runBrowserScript,
   toolError,
+  describeSteps,
+  stepsBeforeFailure,
+  stepsData,
   toolText,
 } from './shared.js';
 import { assertUrlAllowed } from '../utils/url-policy.js';
@@ -128,7 +131,7 @@ export const validateSelectorTool = {
       if (!outcome.ok) {
         return toolError(
           outcome.kind ?? 'UNKNOWN',
-          `Could not validate "${selector}" on ${url}: ${outcome.error ?? 'unknown error'}`,
+          `Could not validate "${selector}" on ${url}: ${outcome.error ?? 'unknown error'}${stepsBeforeFailure(args.actions?.length, outcome.actionsDone)}`,
           outcome.hint,
           outcome.stderrTail,
         );
@@ -141,11 +144,13 @@ export const validateSelectorTool = {
       const lines: string[] = [];
       const stateLine = describePageState(state, root);
       const status = statusLine(data.httpStatus);
-      const httpStatus = data.httpStatus !== undefined ? { httpStatus: data.httpStatus } : {};
+      const httpStatus = { ...stepsData(args.actions?.length, data.actionsDone), ...(data.httpStatus !== undefined ? { httpStatus: data.httpStatus } : {}) };
+      const steps = describeSteps(args.actions?.length, data.actionsDone);
       if (data.matchCount === 0) {
         lines.push(`## ✅ VALID — 0 matches`, '', `\`${selector}\` is a valid ${kind} but matched nothing on ${url}.`, '');
         if (status) lines.push(status, '');
         if (stateLine) lines.push(`**Page state:** ${stateLine}`, '');
+        if (steps.length > 0) lines.push(...steps, '');
         const mocks = describeRouteHits(state, data.routeHits);
         if (mocks.length > 0) lines.push('**Network mocks:**', ...mocks, '');
         const blocked = describeBlockedWrites(data.blockedWrites);
@@ -163,6 +168,7 @@ export const validateSelectorTool = {
       lines.push(`## ✅ VALID — ${data.matchCount} match${data.matchCount === 1 ? '' : 'es'}`, '');
       lines.push(`**URL:** ${url}${kind === 'locator' ? `  |  **Parsed as:** \`${formatLocator(chain)}\`` : ''}`);
       if (stateLine) lines.push(`**Page state:** ${stateLine}`);
+      lines.push(...steps);
       const mocks = describeRouteHits(state, data.routeHits);
       if (mocks.length > 0) lines.push('**Network mocks:**', ...mocks);
       lines.push(...describeTabs(data.tabs));
