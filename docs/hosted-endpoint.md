@@ -129,7 +129,8 @@ The browser is [`@sparticuz/chromium`](https://github.com/Sparticuz/chromium), a
 build for serverless functions, driven by the bundled `playwright-core`. The first call on a
 cold function unpacks it (about 2 seconds). Tools that need a project return a note that points
 to the local install. Set `PW_MCP_SERVERLESS_CHROMIUM=0` in the Vercel project to turn the
-browser off.
+browser off. The page tools do not list `browser`, `channel` and `connect` here, since only the
+bundled Chromium is available.
 
 ```bash
 # verify the handshake without any client (the live deployment needs the token;

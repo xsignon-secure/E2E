@@ -28,6 +28,9 @@ import {
   resolveProjectRoot,
   runBrowserScript,
   toolError,
+  describeSteps,
+  stepsBeforeFailure,
+  stepsData,
   toolText,
 } from './shared.js';
 import { renderLocatorMap } from '../utils/locator-map.js';
@@ -149,7 +152,7 @@ export const inspectPageTool = {
       );
 
       if (!outcome.ok) {
-        const done = outcome.actionsDone?.length ? `\n\nSteps completed before the failure: ${outcome.actionsDone.join('; ')}` : '';
+        const done = stepsBeforeFailure(args.actions?.length, outcome.actionsDone);
         return toolError(
           outcome.kind ?? 'UNKNOWN',
           `Could not inspect ${url}: ${outcome.error ?? 'unknown error'}${done}`,
@@ -167,7 +170,7 @@ export const inspectPageTool = {
         );
       }
 
-      const pageData = { url: data.finalUrl ?? url, matches: data.matchCount, ...(data.hydration ? { hydration: data.hydration } : {}), ...(data.httpStatus !== undefined ? { httpStatus: data.httpStatus } : {}) };
+      const pageData = { url: data.finalUrl ?? url, matches: data.matchCount, ...stepsData(args.actions?.length, data.actionsDone), ...(data.hydration ? { hydration: data.hydration } : {}), ...(data.httpStatus !== undefined ? { httpStatus: data.httpStatus } : {}) };
       const lines: string[] = [];
       const title = data.title ? `"${data.title}"` : '(no title)';
       lines.push(`## 🔎 ${title}`, '');
@@ -179,7 +182,7 @@ export const inspectPageTool = {
       if (stateLine) lines.push(`**Page state:** ${stateLine}`);
       const mocks = describeRouteHits(state, data.routeHits);
       if (mocks.length > 0) lines.push('**Network mocks:**', ...mocks);
-      if (data.actionsDone?.length) lines.push(`**Steps run:** ${data.actionsDone.join('; ')}`);
+      lines.push(...describeSteps(args.actions?.length, data.actionsDone));
       lines.push(...describeHydration(data.hydration));
       lines.push(...describeTabs(data.tabs));
       lines.push(...describeBlockedWrites(data.blockedWrites));

@@ -665,6 +665,8 @@ async function phaseLivePage(client, origin) {
   contains('the result lists every open tab and marks the inspected one', popup.text, '**(inspected)**');
   const popupLast = await callTool(client, 'validate-selector', { url: `${origin}/opener`, selector: "getByRole('button', { name: 'Continue as QA' })", actions: [{ type: 'click', locator: '#sso' }, { type: 'switchTab' }] }, 60_000);
   check("switchTab defaults to the newest tab", popupLast.result.structuredContent?.matches === 1, popupLast.text.slice(0, 400));
+  const steps = popupLast.result.structuredContent?.actions;
+  check('page steps are confirmed and the report is in the structured result', steps?.total > 0 && steps.passed === steps.total && popupLast.result.structuredContent.report === popupLast.text && popupLast.text.includes(`${steps.total} of ${steps.total} passed`), JSON.stringify(popupLast.result.structuredContent).slice(0, 400));
   const noTab = await callTool(client, 'inspect-page', { url: `${origin}/opener`, actions: [{ type: 'switchTab', value: 'nowhere' }], actionTimeoutMs: 1_000 }, 60_000);
   check('switchTab names the open tabs when none matches', noTab.isError && noTab.text.includes('No tab matches "nowhere"'), noTab.text.slice(0, 400));
 

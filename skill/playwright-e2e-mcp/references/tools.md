@@ -2,6 +2,7 @@
 
 All paths are relative to the project root. Every tool except `get-run-status`
 accepts an optional `projectRoot`, which must sit inside the server's allowed roots.
+Every result holds the full Markdown in `structuredContent.report`.
 
 ## run-test
 
@@ -191,7 +192,7 @@ Runs axe-core (0.4.0+) on a live page and returns WCAG violations, worst first.
 | `storageState`, `headers`, `actions`, `routes`, `viewport` | | As `inspect-page` |
 | `waitFor`, `waitUntil`, `timeoutMs` | | `waitUntil` default `load`; `timeoutMs` default 60000 |
 
-Each violation has its rule id, impact, WCAG criteria, a help link, up to three
+Each violation has its rule id, impact, WCAG criteria, a help link, up to ten
 offending elements as verified locators with what to change, and the count of
 the rest. The result ends with an `@axe-core/playwright` check to paste into
 the spec.

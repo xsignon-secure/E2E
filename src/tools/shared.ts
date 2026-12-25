@@ -70,6 +70,35 @@ export function toolText(markdown: string, data?: Omit<StructuredResult, 'ok'> &
   return { content: [{ type: 'text', text: markdown }], structuredContent: { ok: true, ...data } };
 }
 
+/**
+ * Put the Markdown into the structured result as `report`. Several clients
+ * (Claude Code among them) hand the model only `structuredContent` when a
+ * result has one, so anything that is in the text alone never reaches it.
+ * PW_MCP_RESULT_REPORT=0 turns this off for a client that shows both.
+ */
+export function withReport(result: ToolResponse): ToolResponse {
+  if (result.isError || !result.structuredContent || process.env.PW_MCP_RESULT_REPORT === '0') return result;
+  const report = result.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+  return report ? { ...result, structuredContent: { ...result.structuredContent, report } } : result;
+}
+
+/** How many of the requested page steps ran, as data; nothing when none were asked for. */
+export function stepsData(asked: number | undefined, done: string[] | undefined): { actions?: { passed: number; total: number } } {
+  return asked ? { actions: { passed: done?.length ?? 0, total: asked } } : {};
+}
+
+/** One Markdown line confirming the page steps that ran. */
+export function describeSteps(asked: number | undefined, done: string[] | undefined): string[] {
+  if (!asked) return [];
+  const passed = done?.length ?? 0;
+  return [`**Steps:** ${passed} of ${asked} passed${passed ? `: ${done!.join('; ')}` : ''}`];
+}
+
+/** The same for a call that failed, appended to its error message. */
+export function stepsBeforeFailure(asked: number | undefined, done: string[] | undefined): string {
+  return done?.length ? `\n\nSteps completed before the failure (${done.length} of ${asked ?? done.length}): ${done.join('; ')}` : '';
+}
+
 export function toolError(
   kind: ErrorKind | 'ERROR',
   message: string,
@@ -84,7 +113,7 @@ export function toolError(
   if (details) lines.push('', '```text', details.trim(), '```');
   return {
     content: [{ type: 'text', text: lines.join('\n') }],
-    structuredContent: { ok: false, error: { kind, message, ...(hint ? { hint } : {}) } },
+    structuredContent: { ok: false, error: { kind, message, ...(hint ? { hint } : {}), ...(details?.trim() ? { details: details.trim() } : {}) } },
     isError: true,
   };
 }

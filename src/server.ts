@@ -17,9 +17,10 @@ import { withCompactJsonSchema } from './utils/compact-schema.js';
 import type { ToolContext, ToolResponse, ToolStore } from './types/index.js';
 import { toPlaywrightMcpError } from './types/index.js';
 import { logger } from './utils/logger.js';
+import { serverlessChromiumEnabled } from './utils/serverless-chromium.js';
 import { killActiveChildren } from './utils/playwright-runner.js';
 import { ConfirmationPending, createConfirmWrite } from './utils/confirm.js';
-import { createToolStore, isBroadRoot, toolError } from './tools/shared.js';
+import { createToolStore, isBroadRoot, toolError, withReport } from './tools/shared.js';
 import { appMetaFor, registerApps } from './apps/index.js';
 import { runTestTool } from './tools/run-test.js';
 import { getFailureTool } from './tools/get-failure.js';
@@ -82,6 +83,9 @@ function readVersion(): string {
 
 export const SERVER_NAME = 'playwright-e2e-mcp';
 export const SERVER_VERSION = readVersion();
+
+/** Page options the bundled serverless Chromium cannot honour; a call that passes one still gets a clear refusal. */
+const HOSTED_HIDDEN = ['browser', 'channel', 'connect'] as const;
 
 interface ToolSpec {
   name: string;
@@ -591,7 +595,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         title: tool.title,
         description: tool.description,
         // Listed without length/item limits (the full schema still validates).
-        inputSchema: withCompactJsonSchema(input.schema),
+        // The hosted endpoint has one bundled Chromium, so it does not offer the others.
+        inputSchema: withCompactJsonSchema(input.schema, input.known?.has('connect') && serverlessChromiumEnabled() ? HOSTED_HIDDEN : []),
         // Results always carry structuredContent; the schema that describes
         // it costs context on every request, so PW_MCP_OUTPUT_SCHEMAS=0 drops it.
         ...(process.env.PW_MCP_OUTPUT_SCHEMAS !== '0' && outputSchemaFor(tool.name) ? { outputSchema: outputSchemaFor(tool.name) } : {}),
@@ -638,9 +643,9 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
         try {
           const given = (args ?? {}) as Record<string, unknown>;
           const ignored = input.known ? Object.keys(given).filter((key) => !input.known!.has(key)) : [];
-          if (ignored.length === 0) return await tool.handler(args as never, ctx);
+          if (ignored.length === 0) return withReport(await tool.handler(args as never, ctx));
           const known = Object.fromEntries(Object.entries(given).filter(([key]) => input.known!.has(key)));
-          return noteIgnoredArguments(await tool.handler(known as never, ctx), ignored, input.known!);
+          return withReport(noteIgnoredArguments(await tool.handler(known as never, ctx), ignored, input.known!));
         } catch (err) {
           // The person has to confirm a file change: hand the question back.
           if (err instanceof ConfirmationPending) return err.result;

@@ -16,26 +16,8 @@ a local history of every run.
 This skill is written for playwright-e2e-mcp 0.16.3 and works with 0.2.0 or
 newer. If `suggest-fix`, `get-run-status` or `analyze-history` is missing, the
 server is older than 0.2.0: use the steps that do not need those tools and tell
-the user to update it. `diagnose-flaky`'s per-test table and `isolate` option
-arrived in 0.3.0; `audit-accessibility`, `diagnose-flaky`'s `order` option and
-root-cause grouping in `run-test` arrived in 0.4.0; `audit-performance`,
-`load-report`, network mocks (`routes`), `har`, `browser`, `inspect-page`'s
-`view: "aria"`, `generate-e2e-test`'s `steps`, the `slow`, `trend` and `commits`
-history views and strict-mode fixes in `suggest-fix` arrived in 0.5.0;
-`save-login`, `check-test-change` and `quarantine` arrived in 0.7.0; the
-`switchTab` page step, `blockWrites`, recovery of crashed runs and
-pytest-playwright projects (`run-test`, `get-failure`, `list-tests`) arrived in
-0.8.0; the free self-hosted history server (`PW_MCP_HISTORY_URL` /
-`PW_MCP_HISTORY_TOKEN`, replacing the old Pro settings, which still work) arrived
-in 0.9.0; asking before changing files, the interactive test report (MCP Apps)
-and sign-in with Client ID Metadata Documents arrived in 0.10.0; the compact
-`inspect-page` locator map as the default view and `load-tools` (`--tools=auto`)
-arrived in 0.11.0; `check-mocks`, the hydration notes in `inspect-page`,
-`get-failure` and `diagnose-flaky`, and `check-test-change`'s `runtime` option and
-pytest support arrived in 0.12.0; `load-report` with a CI run URL, `connect` and
-Python fixes in `suggest-fix` arrived in 0.13.0; `run-test` `changed`, `suggest-fix`
-`verifyAllProjects`, visual `mask`, `blockResources` and `offline` arrived in 0.14.0;
-pytest support in `diagnose-flaky`, `audit-tests` and `generate-e2e-test` arrived in 0.15.0.
+the user to update it. `references/versions.md` lists
+what arrived when.
 When verifying a fix in a project that tests several browsers, pass
 `verifyAllProjects: true`. If a tool that
 writes returns `declined: true`, the user said no: do not retry the write, show
@@ -141,57 +123,12 @@ Follow these steps in order. Do not edit code before step 3.
 
 ## Pages behind a login
 
-`inspect-page`, `validate-selector` and `compare-visual-state` open the page in a
-fresh browser, so a signed-in page shows the login screen unless you pass state:
-
-- `storageState`: path inside the project to a Playwright storageState JSON, such
-  as `playwright/.auth/user.json` written by the project's setup project. Look for
-  it in `playwright.config.*` before asking the user. The server can default to
-  `PW_MCP_STORAGE_STATE`.
-- `headers`: extra HTTP headers, e.g. an API token the user gave you. Never invent
-  or log credentials.
-- `actions`: up to 20 steps after load (`click`, `fill`, `press`, `check`,
-  `select`, `hover`, `wait`, `goto`, ...) to open a modal or reach a later step.
-  Each call opens a fresh browser, so put the login steps in the same list and
-  end with a `wait` on what the state shows. Reach into an iframe with
-  `frameLocator('#frame').getByLabel('Card number')` (0.6.1+). Each step waits
-  `actionTimeoutMs` (default 10000, 0.6.1+); a failed step reports Playwright's
-  call log and the page URL, which usually name the cause (an overlay, a redirect).
-- `routes`: up to 20 network mocks applied before load, first match wins:
-  `{ "url": "**/api/cart", "json": { "items": [] } }` for an empty state,
-  `"status": 500` for an error state, `"abort": true` to drop a third party,
-  `"delayMs"` alone to slow the real request. The response flags a mock that
-  matched nothing; fix the glob before trusting the result.
-- `har`: `{ "path": "tests/fixtures/cart.har", "mode": "record" }` saves the
-  page's traffic once; later calls with `{ "path": ... }` replay it, so the page
-  shows the same data every time (`url` narrows it, e.g. `"**/api/**"`).
-- `browser`: `"firefox"` or `"webkit"` when a bug only shows in that engine
-  (it must be installed; `audit-performance` stays Chromium-only).
-- `viewport`: `{ "width": 390, "height": 844 }` for mobile layouts.
-
-When there is no saved session yet, or it expired, call `save-login` (0.7.0+)
-instead of typing credentials into `actions` every time:
-
-```json
-{ "url": "http://localhost:3000/login",
-  "actions": [
-    { "type": "fill", "locator": "getByLabel('Email')", "value": "qa@example.com" },
-    { "type": "fill", "locator": "getByLabel('Password')", "value": "{{env:E2E_PASSWORD}}" },
-    { "type": "fill", "locator": "getByLabel('Code')", "value": "{{totp}}" },
-    { "type": "click", "locator": "getByRole('button', { name: 'Sign in' })" }],
-  "verify": { "url": "/account", "visible": "getByRole('button', { name: 'Sign out' })", "notUrl": "/login" },
-  "totpSecretEnv": "E2E_TOTP_SECRET" }
-```
-
-It saves `playwright/.auth/user.json` and reuses it while `verify` passes. Never
-put a password in a tool argument or in chat: ask the user to set it as an
-environment variable for the server (`E2E_*`, `TEST_*`, `LOGIN_*`, or a name
-listed in `PW_MCP_LOGIN_ENV`) and refer to it as `{{env:NAME}}`. `{{totp}}`
-types the current authenticator code from the secret in `totpSecretEnv`.
-
-When a response says the page landed on a login screen, retry with
-`storageState`. `suggest-fix` takes `storageState` and `headers` too when you heal
-against a live `url`.
+Every page call opens a fresh browser. Pass `storageState` (a saved session such as
+`playwright/.auth/user.json`; look for it in `playwright.config.*`) or create one with
+`save-login`. Never put a password in an argument or in chat: use `{{env:E2E_PASSWORD}}`.
+To reach a modal or later step, pass `actions` (up to 20 steps); the result says
+"N of N passed". Network mocks, HAR replay, viewports and the full `save-login`
+example are in `references/signed-in-pages.md`.
 
 ## A failure from CI
 
@@ -211,134 +148,31 @@ re-runs the fix locally. If it says traces were not found, pass `traceDirs` with
 the folder where `test-results` was unpacked. The run is added to the history
 with its commit.
 
-## A test that used to pass
+## Flaky tests, or a test that used to pass
 
-When a test fails at HEAD but passed at some earlier commit, call
-`bisect-failure` (0.6.0+) `{ "test": "tests/cart.spec.ts", "grep": "adds an item" }`.
-It runs the test across git history in a temporary worktree (the checkout is not
-touched) and names the first bad commit with its diff summary. Pass `good` (a
-tag or `HEAD~30`) when the run history has no passing run of it; pass `repeat: 3`
-when the failure is intermittent. Read that commit's change before editing the
-test: the fix usually belongs in the app.
+- **Intermittent:** `analyze-history`, then `diagnose-flaky` on the worst tests. Fix the
+  race or the shared state it names; never add only retries or sleeps. Offer
+  `quarantine` when it cannot be fixed now, and ask before adding an entry.
+- **Used to pass:** `bisect-failure` names the first bad commit. Read its diff before
+  editing the test.
 
-## Flaky or intermittent failures
-
-Start with `analyze-history` (default view `flaky`) to see which tests flip
-between pass and fail across recorded runs, which regressed, and which are simply
-broken; `view: "patterns"` groups failures that share a cause. Then call
-`diagnose-flaky` on the worst ones (optionally `{ "testFiles": [...], "runs": 5 }`;
-with no `testFiles` it takes the tests that failed in the last run). It repeats
-them with retries disabled, in one Playwright process, and returns a table with
-one verdict **per test** (passes, failures, duration spread, first error):
-
-- **CONSISTENTLY FAILING**: not flaky; treat it as a real failure (core loop).
-- **FLAKY**: some runs passed. Same error signature each time points to a real
-  race in the app or test; varying errors point to timing or environment. Look for
-  missing awaits, assertions without auto-waiting, shared state between tests and
-  fixed `waitForTimeout` sleeps. Never "fix" flakiness by only adding retries or
-  sleeps.
-  `audit-tests` (0.6.0+) finds these in the test code and names the ones in
-  tests that flaked; `fix: true` applies the mechanical rewrites and re-runs them.
-- **NOT REPRODUCING**: passed every run. Report that the failure was one-off.
-
-If a FLAKY test cannot be fixed right away and is blocking other work, offer
-`quarantine` (0.7.0+) with `action: "add"`, the test (`index` of the last run's
-failure, or `"file › title"`), an `owner` and a `reason` (an issue link is best).
-It keeps running and being reported, but stops failing the run until the entry
-expires (default 14 days). Ask the user before adding one; never quarantine a
-CONSISTENTLY FAILING test, which is a real failure. `quarantine` with no
-arguments lists the entries and the expired ones.
-
-When a test is FLAKY and the suite runs in parallel, call `diagnose-flaky` again
-with `isolate: true`. It repeats the tests fully parallel, then repeats the
-failing ones with one worker, and reads each one:
-
-- **fails only in parallel**: the test shares state with others (same user or
-  account, DB rows, files, ports, a global fixture). Fix the data isolation, for
-  example per-worker data from `testInfo.workerIndex`; do not just serialize the
-  whole suite.
-- **flaky even alone**: the race is inside the test or the app.
-- **fails alone too**: a real bug, not parallelism.
-
-When a test fails in the full suite but `diagnose-flaky` on that test alone says
-**NOT REPRODUCING**, suspect test order: call it again with `order: true` and
-the spec file(s) in `testFiles` (Playwright 1.64+). It runs the files in random
-orders with one worker, replays a failing order, and reads each test:
-
-- **order dependent**: fails after certain tests and fails again on replay. The
-  result names the test it **relies on** (state it needs another test to create)
-  or is **broken by** (state another test leaves behind), and the
-  `--shuffle=<seed>` command that reproduces it. Fix it by giving the test its
-  own setup (`beforeEach`, a fixture, its own data) and cleaning up in the test
-  that leaks; do not pin the file to serial mode.
-- **flaky regardless of order**: the failing order passed on replay: timing.
-- **fails in every order**: a real bug.
-
-Pass `separateProcesses: true` only when the flake seems tied to global setup or
-a cold start, since one process per run is slower. `get-failure` works on the
-last failing diagnose run straight after, and each repetition is recorded in the
-history, so `diagnose-flaky` with `runs: 5` is also the quickest way to seed
-history for `analyze-history`.
-
-Every `run-test`, `diagnose-flaky`, `suggest-fix` and `load-report` run is
-recorded in `<project>/.playwright-e2e-mcp/history.jsonl` on the user's machine,
-with the commit it tested. `analyze-history` views:
-
-- `view: "test"` with a `test` filter: one test's pass/fail timeline.
-- `view: "commits"`: for each failing or flaky test, the first bad commit after
-  its last passing streak and the last good one. Read that diff before
-  guessing at a cause.
-- `view: "trend"`: failed and flaky executions per day, to tell whether the
-  suite is getting better or worse.
-- `view: "slow"`: tests by median duration, flagging ones that got slower.
+How to read each verdict, `isolate`, `order` and the history views:
+`references/flaky-tests.md`.
 
 ## Other tasks
 
-- **List tests:** `list-tests`, with `filter` for a substring of `file › title`.
-- **Write a new test for a flow:** first find the locators with
-  `inspect-page` (`view: "locators"`, adding `actions` to reach later steps),
-  then call `generate-e2e-test` with a `description` and `steps` in the
-  `actions` format (and `pageUrl` if there is no `baseURL`, `storageState`
-  behind a login). It runs the steps on the live page, stops at a step that
-  does not work, writes a spec that replays them with the URL and accessibility
-  snapshot where the flow landed (`assertScope` narrows it to a dialog or
-  form), and runs it once. Trim end-state lines that hold data likely to
-  change. Without `steps` it scaffolds a spec from selectors the project
-  declares in recent git changes; review it, then `run-test` it. Pass
-  `write: false` to preview without writing.
-- **Lock a page's structure:** `inspect-page` with `view: "aria"` (and a
-  `selector` for one region) returns the accessibility snapshot and a
-  `toMatchAriaSnapshot` assertion to paste into a spec.
-- **Set up CI:** when the user wants the same diagnosis on every pull request,
-  point them to the GitHub Action (`uses: xsignon-secure/E2E@v0.16.3`) or the
-  `npx -y playwright-e2e-mcp ci` command in `references/setup.md`. It writes the
-  run, flaky verdicts and fix diffs to the job summary and one PR comment.
-- **Accessibility:** `audit-accessibility` with `url` runs axe-core against
-  WCAG 2.2 A/AA (`standard` picks another level or `best-practice`). It takes
-  the same `storageState`, `headers` and `actions` as `inspect-page`, so audit
-  the signed-in pages and open dialogs, not only the landing page. Each
-  violation lists the offending elements as verified locators and the fix; fix
-  the worst (`critical`, `serious`) first, re-run the audit, then add the
-  `AxeBuilder` check it prints to the spec that reaches that page so it stays
-  fixed. Pass `minImpact: "serious"` for a short list.
-- **Performance:** `audit-performance` with `url` measures LCP, CLS, TBT, FCP,
-  TTFB, and INP for the clicks and key presses in `actions`. Use
-  `throttle: "mobile"` for a phone on slow 4G and `runs: 3` before comparing
-  numbers, since one lab load is noisy. Pass `budgets` (e.g. `{ "lcpMs": 2500,
-  "cls": 0.1 }`) when the user has targets. Fix what it names (the LCP element,
-  the elements that shifted, long tasks, render-blocking and heavy requests),
-  re-measure with the same settings, then add the budget test it prints. Say
-  that these are lab numbers; field data can differ.
-- **Write or review a test:** follow `references/writing-tests.md` (locators,
-  web-first assertions, auth setup, test data, network mocking, flake
-  patterns, AI chat and streaming UIs), with or without the server.
-- **Remote browser or device cloud:** pass `connect` to the page tools (0.13.0+):
-  a Playwright `wss://` endpoint or `cdp:` + a DevTools URL. Put an access key in
-  the environment and write it as `{{env:E2E_GRID_KEY}}`, never in chat.
-- **Visual regression:** `compare-visual-state` with `url` and a `name`. The first
-  call saves a baseline under `.pw-mcp/visual/`; later calls report changed
-  regions and color shifts and write a diff image. Use `action: "baseline"` only
-  when the user confirms the new look is intended.
+Details for each are in `references/other-tasks.md`.
+
+| The user wants | Call |
+| --- | --- |
+| A list of tests | `list-tests` |
+| A new test for a flow | `generate-e2e-test` with `description` and `steps` |
+| To lock a page's structure | `inspect-page` with `view: "aria"` |
+| An accessibility check | `audit-accessibility`; fix `critical` and `serious` first |
+| A speed check | `audit-performance`, `throttle: "mobile"` for a phone |
+| A visual comparison | `compare-visual-state`; a new baseline needs the user's yes |
+| Tests to write or review | `references/writing-tests.md` |
+| CI on every pull request | the GitHub Action, `references/setup.md` |
 
 ## Reporting back
 
@@ -366,6 +200,10 @@ When you finish, tell the user, in this order:
 
 - `references/setup.md`: install and client configuration, environment variables.
 - `references/tools.md`: every tool's arguments.
+- `references/signed-in-pages.md`: sessions, page steps, mocks, HAR replay, `save-login`.
+- `references/flaky-tests.md`: flaky verdicts, test order, quarantine, bisect, history.
+- `references/other-tasks.md`: new tests, audits, visual checks, remote browsers, CI.
+- `references/versions.md`: which version added what.
 - `references/failure-kinds.md`: failure kinds and error codes, and what to do.
 - `references/example-session.md`: a worked fix-a-failing-test session with
   `suggest-fix`.

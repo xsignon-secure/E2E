@@ -25,6 +25,9 @@ import {
   resolveProjectRoot,
   runBrowserScript,
   toolError,
+  describeSteps,
+  stepsBeforeFailure,
+  stepsData,
   toolText,
   type AccessibilityViolation,
   type BrowserScriptData,
@@ -104,10 +107,16 @@ function fixLine(summary: string): string {
   return clipLines(body[0] ?? lines[0] ?? '', 1, 200);
 }
 
+/** The verified locator of an offending element, when it could be resolved. */
+function nodeLocator(node: AccessibilityViolation['nodes'][number], data: BrowserScriptData): string | undefined {
+  const element = node.element >= 0 ? data.elements[node.element] : undefined;
+  return element ? bestLocator(element) : undefined;
+}
+
 export function renderAudit(
   url: string,
   data: BrowserScriptData,
-  options: { minImpact?: (typeof IMPACT_ORDER)[number]; tags?: string[]; stateLine?: string; selector?: string; routeLines?: string[] },
+  options: { minImpact?: (typeof IMPACT_ORDER)[number]; tags?: string[]; stateLine?: string; selector?: string; routeLines?: string[]; steps?: number },
 ): string {
   const scan = data.a11y!;
   const floor = impactRank(options.minImpact ?? 'minor');
@@ -132,6 +141,7 @@ export function renderAudit(
   }
   lines.push(`**URL:** ${url}${options.selector ? `  |  **Scope:** \`${options.selector}\`` : ''}  |  **Rules:** ${standard}`);
   if (options.stateLine) lines.push(`**Page state:** ${options.stateLine}`);
+  lines.push(...describeSteps(options.steps, data.actionsDone));
   if (options.routeLines?.length) lines.push('**Network mocks:**', ...options.routeLines);
   lines.push(`**Checked:** ${scan.passes} rules passed · ${scan.incomplete} need manual review${hidden ? ` · ${hidden} below ${options.minImpact} hidden` : ''}`, '');
 
@@ -140,8 +150,7 @@ export function renderAudit(
     lines.push(`### ${i + 1}. ${v.impact} · \`${v.id}\`: ${v.help}${criteria.length ? ` (WCAG ${criteria.join(', ')})` : ''}`);
     lines.push(`${v.nodeCount} element${v.nodeCount === 1 ? '' : 's'} · ${v.helpUrl}`);
     for (const node of v.nodes) {
-      const element = node.element >= 0 ? data.elements[node.element] : undefined;
-      const locator = element ? bestLocator(element) : undefined;
+      const locator = nodeLocator(node, data);
       lines.push(`- \`${locator ?? node.target}\`${locator ? '' : ' (CSS)'}: ${fixLine(node.summary)}`);
     }
     if (v.nodeCount > v.nodes.length) lines.push(`- …and ${v.nodeCount - v.nodes.length} more`);
@@ -189,7 +198,7 @@ export const auditAccessibilityTool = {
           waitUntil: args.waitUntil ?? 'load',
           axeSourcePath: axeSourcePath(),
           axeTags: tags,
-          maxNodes: 3,
+          maxNodes: 10,
           gotoTimeout: Math.max(5_000, timeoutMs - 10_000),
           waitTimeout: Math.min(10_000, Math.max(3_000, timeoutMs - 10_000)),
           startedAt: Date.now(),
@@ -198,7 +207,7 @@ export const auditAccessibilityTool = {
       );
 
       if (!outcome.ok || !outcome.data?.a11y) {
-        const done = outcome.actionsDone?.length ? `\n\nSteps completed before the failure: ${outcome.actionsDone.join('; ')}` : '';
+        const done = stepsBeforeFailure(args.actions?.length, outcome.actionsDone);
         return toolError(
           outcome.kind ?? 'UNKNOWN',
           `Could not audit ${url}: ${outcome.error ?? 'no result from axe-core'}${done}`,
@@ -210,19 +219,22 @@ export const auditAccessibilityTool = {
       let text = renderAudit(url, outcome.data, {
         minImpact: args.minImpact,
         tags,
+        steps: args.actions?.length,
         stateLine: describePageState(state, root),
         routeLines: describeRouteHits(state, outcome.data.routeHits),
         selector: args.selector,
       });
       const login = loginHint(outcome.data.finalUrl, state);
       if (login) text += `\n\n> 🔒 ${login}`;
+      const data = outcome.data;
       const shown = outcome.data.a11y.violations.filter((v) => impactRank(v.impact) <= impactRank(args.minImpact ?? 'minor'));
       return toolText(text, {
         ok: shown.length === 0,
         url,
+        ...stepsData(args.actions?.length, data.actionsDone),
         violations: shown
           .sort((a, b) => impactRank(a.impact) - impactRank(b.impact) || b.nodeCount - a.nodeCount)
-          .map((v) => ({ id: v.id, impact: v.impact, help: v.help, helpUrl: v.helpUrl, count: v.nodeCount })),
+          .map((v) => ({ id: v.id, impact: v.impact, help: v.help, helpUrl: v.helpUrl, count: v.nodeCount, elements: v.nodes.map((node) => nodeLocator(node, data) ?? node.target) })),
       });
     }),
 };

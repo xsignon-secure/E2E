@@ -37,8 +37,9 @@ export function compactJsonSchema(node: unknown, inMap = false): unknown {
 /**
  * Wrap a schema so the JSON Schema listed in tools/list is compacted while
  * validation (`~standard.validate`) still runs the original schema.
+ * `hidden` names optional arguments to leave out of the list.
  */
-export function withCompactJsonSchema(schema: StandardSchemaWithJSON): StandardSchemaWithJSON {
+export function withCompactJsonSchema(schema: StandardSchemaWithJSON, hidden: readonly string[] = []): StandardSchemaWithJSON {
   const std = schema['~standard'] as StandardSchemaWithJSON['~standard'];
   if (!std.jsonSchema) return schema;
   const jsonSchema = std.jsonSchema;
@@ -47,7 +48,11 @@ export function withCompactJsonSchema(schema: StandardSchemaWithJSON): StandardS
       ...std,
       validate: std.validate.bind(std),
       jsonSchema: {
-        input: (options) => compactJsonSchema(jsonSchema.input(options)) as Record<string, unknown>,
+        input: (options) => {
+          const listed = compactJsonSchema(jsonSchema.input(options)) as { properties?: Record<string, unknown> };
+          for (const name of hidden) delete listed.properties?.[name];
+          return listed as Record<string, unknown>;
+        },
         output: (options) => compactJsonSchema(jsonSchema.output(options)) as Record<string, unknown>,
       },
     },
