@@ -233,8 +233,8 @@ use the local install for that.
 | Skill only, any agent | `npx skills add xsignon-secure/E2E` |
 | MCP Registry | `io.github.xsignon-secure/E2E` ([listing](https://registry.modelcontextprotocol.io/)); registry-aware clients find it there |
 | Docker | `docker run -i --rm -v "$PWD:/work" ghcr.io/xsignon-secure/playwright-e2e-mcp` (published on each release; see [Development](docs/development.md#docker)) |
-| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.16.3` (pin a release tag) |
-| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.16.3/playwright-e2e-mcp-0.16.3.tgz` |
+| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.17.0` (pin a release tag) |
+| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.17.0/playwright-e2e-mcp-0.17.0.tgz` |
 | Local checkout | `"command": "node", "args": ["/path/to/E2E/dist/index.js"]` |
 
 </details>
@@ -463,7 +463,7 @@ steps:
   - uses: actions/setup-node@v6
     with: { node-version: 24 }
   - run: npm ci && npx playwright install --with-deps chromium
-  - uses: xsignon-secure/E2E@v0.16.3
+  - uses: xsignon-secure/E2E@v0.17.0
     with:
       flaky-runs: 3      # 0 skips the flaky verdict
       suggest: 2         # suggest-fix diffs for the first 2 failures
@@ -653,6 +653,9 @@ a test.
 
 ## 🆕 Recent releases
 
+- **0.17.0:** every result carries its full report in the structured part, so apps that show the
+  model only that part (Claude Code, for one) no longer lose the details; page tools confirm the
+  steps they ran ("2 of 2 passed"); and the skill guide is about half as long.
 - **0.16.3:** the GitHub Action loads again (its `action.yml` was not valid YAML since 0.3.2, so
   update the tag you pin), Claude Code, Codex and Cursor can sign in to a token-protected hosted
   endpoint, and Playwright 1.66.1.
