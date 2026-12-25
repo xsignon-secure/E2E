@@ -3,6 +3,10 @@
  * navigation, a search form, 24 product cards and a footer. The checkout
  * button's test id is `checkout-btn`; the benchmark spec still looks for the
  * old `checkout-button`, which is the locator drift being diagnosed.
+ *
+ * `checkoutText` changes the button's text (the benchmark's second scenario).
+ * `checkoutButton: false` leaves the button out: a real app bug, which the
+ * demo GIF shows suggest-fix refusing to patch over.
  */
 import { createServer } from 'node:http';
 
@@ -12,7 +16,8 @@ const products = Array.from({ length: 24 }, (_, i) => ({
   price: (19 + ((i * 7) % 60)).toFixed(2),
 }));
 
-export function pageHtml() {
+export function pageHtml({ checkoutText = 'Proceed to checkout', checkoutButton = true } = {}) {
+  const checkout = checkoutButton ? `<button data-testid="checkout-btn">${checkoutText}</button>` : '';
   const cards = products
     .map(
       (p) => `<article class="card" data-testid="product-${p.id}">
@@ -40,17 +45,17 @@ export function pageHtml() {
   <section class="grid">
 ${cards}
   </section>
-  <aside aria-label="Cart"><h2>Your cart</h2><p>3 items · $142.00</p><button data-testid="checkout-btn">Proceed to checkout</button></aside>
+  <aside aria-label="Cart"><h2>Your cart</h2><p>3 items · $142.00</p>${checkout}</aside>
 </main>
 <footer><p>© 2026 Northwind Outfitters</p><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/contact">Contact</a></footer>
 </body></html>`;
 }
 
-export function startApp() {
+export function startApp(options) {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(pageHtml());
+      res.end(pageHtml(options));
     });
     server.listen(0, '127.0.0.1', () => resolve({ origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }));
   });

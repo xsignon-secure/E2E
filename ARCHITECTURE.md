@@ -55,7 +55,7 @@ Decisions that follow from this:
 - **The server does the matching.** `suggest-fix` matches a broken locator against the DOM
   at failure and proves the replacement unique before returning it, so the model reads one
   diff rather than a 150-element snapshot. The [benchmark](bench/RESULTS.md) measures this:
-  about 3,000 tokens for one locator fix with `core`, against about 7,200 for Playwright MCP
+  about 3,200 tokens for one locator fix with `core`, against about 7,400 for Playwright MCP
   plus a shell.
 
 ## 2. Verified locators instead of guessed ones
