@@ -5,7 +5,7 @@ This skill only gives the agent instructions. The tools come from the
 
 ## Requirements
 
-- playwright-e2e-mcp **0.2.0 or newer**, 0.4.0 recommended. `suggest-fix`,
+- playwright-e2e-mcp **0.2.0 or newer**, the latest release recommended. `suggest-fix`,
   `get-run-status`, `analyze-history`, verified locators and signed-in page
   inspection arrived in 0.2.0; per-test flaky verdicts, `isolate`, tool profiles
   and the `ci` command in 0.3.0; `audit-accessibility`, the `order` check
@@ -14,7 +14,7 @@ This skill only gives the agent instructions. The tools come from the
 
 - Node.js 22 or newer.
 - A project with `@playwright/test` installed and a browser available:
-  `npx playwright install chromium`.
+  `npx playwright install chromium`. A pytest-playwright project works too (0.8.0+).
 
 ## Install the server
 

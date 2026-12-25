@@ -1,5 +1,5 @@
 name: Playwright E2E diagnosis
-description: Run Playwright tests and post a diagnosis to the PR: failing file:line, failure kind, flaky verdict and fix diffs.
+description: Run Playwright tests and post a diagnosis to the PR with failing file:line, failure kind, flaky verdict and fix diffs
 author: xsignon-secure
 branding:
   icon: check-circle

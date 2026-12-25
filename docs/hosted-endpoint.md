@@ -63,6 +63,17 @@ changing `PW_MCP_HTTP_TOKEN` signs every connected client out. The sign-in page
 shows which site will receive access, so only type the key when that is the
 app you are connecting.
 
+**Add it to Claude Code:** add the endpoint, then run `/mcp` inside Claude Code, pick the
+server and authenticate. The same sign-in page opens in your browser:
+
+```bash
+claude mcp add --transport http playwright-e2e-remote https://<your-deployment>/api/mcp
+```
+
+**Where the access key comes from.** It is whatever the person running the deployment put in
+`PW_MCP_HTTP_TOKEN`; nobody else can issue one, and the key of the demo deployment is not
+public. Host your own copy to choose your own key, or use the local install, which has no key.
+
 **How apps identify themselves.** Current MCP clients use a Client ID Metadata
 Document: their `client_id` is an https URL (for example
 `https://app.example.com/oauth/client.json`), and the bridge fetches the small

@@ -42,6 +42,18 @@ test('action.yml fits GitHub Marketplace limits and defaults to the package vers
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const description = yml.match(/^description: (.*)$/m)?.[1] ?? '';
   assert.ok(description.length > 0 && description.length < 125, `description is ${description.length} chars`);
+  // A plain (unquoted) YAML value cannot contain ": ". The description did from 0.3.2 to
+  // 0.16.2, so GitHub could not parse the file and the Action never started.
+  let block = -1;
+  for (const [i, line] of yml.split('\n').entries()) {
+    const indent = line.search(/\S/);
+    if (indent === -1) continue;
+    if (block >= 0 && indent > block) continue;
+    block = -1;
+    const value = line.match(/^\s*(?:- )?[\w-]+:\s+(.*)$/)?.[1] ?? '';
+    if (/^[|>][+-]?$/.test(value)) block = indent;
+    else if (!/^['"#]/.test(value)) assert.doesNotMatch(value, /:\s/, `action.yml line ${i + 1} is not valid YAML; quote the value`);
+  }
   assert.match(yml, /^branding:\n  icon: \S+\n  color: \S+/m);
   assert.ok(yml.split('\n').some((line) => line.trim() === `default: ${pkg.version}`), 'action default version');
 });

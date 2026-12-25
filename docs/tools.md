@@ -3,7 +3,7 @@
 [← README](../README.md) · [Hosted endpoint](hosted-endpoint.md) · [Development](development.md)
 
 Every argument of the twenty tools, with example output. The short list is in the
-[README](../README.md#tools).
+[README](../README.md#-tools).
 
 ## Structured results
 
@@ -97,7 +97,7 @@ when it does not). The endpoint and its query are left out of results and logs.
 
 ## `run-test`
 
-In a Python project (pytest-playwright, no Node Playwright) the same arguments run `python -m pytest`: `grep` becomes `-k`, `browser` becomes `--browser`, `retries` needs pytest-rerunfailures, and `args` accepts `-x`, `--maxfail=N`, `--headed`, `--slowmo=MS`, `--browser-channel=…`, `--device=…`, `-m=EXPR`, `--reruns=N` and `-n=N`. See [Python projects](../README.md#python-projects-pytest-playwright).
+In a Python project (pytest-playwright, no Node Playwright) the same arguments run `python -m pytest`: `grep` becomes `-k`, `browser` becomes `--browser`, `retries` needs pytest-rerunfailures, and `args` accepts `-x`, `--maxfail=N`, `--headed`, `--slowmo=MS`, `--browser-channel=…`, `--device=…`, `-m=EXPR`, `--reruns=N` and `-n=N`. See [Python projects](../README.md#-python-projects-pytest-playwright).
 
 | Argument | Type | Description |
 | --- | --- | --- |

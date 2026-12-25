@@ -10,7 +10,7 @@ body:
     attributes:
       label: Version
       description: Output of `npx playwright-e2e-mcp --version`
-      placeholder: 0.3.1
+      placeholder: e.g. 0.16.0
     validations:
       required: true
   - type: dropdown
@@ -41,4 +41,4 @@ body:
     id: env
     attributes:
       label: Environment
-      placeholder: macOS 15, Node 22, @playwright/test 1.63
+      placeholder: macOS 15, Node 22, @playwright/test 1.66

@@ -97,7 +97,7 @@ async function main(): Promise<void> {
         'Connects over stdio (MCP). Configuration via environment:',
         '  PW_MCP_PROJECT_ROOT        default project root (default: cwd)',
         '  PW_MCP_TOOLS               tools to expose: names and/or profiles, comma separated',
-        '                             (all | core | triage | inspect | author); same as --tools',
+        '                             (all | auto | core | triage | inspect | author); same as --tools',
         '  PW_MCP_ALLOWED_ROOTS       extra roots callers may pass as projectRoot',
         '  PW_MCP_BLOCK_PRIVATE_URLS  1 = URL tools refuse private/loopback/metadata addresses',
         '  PW_MCP_HISTORY_URL / PW_MCP_HISTORY_TOKEN  optional self-hosted shared history server; unset = no network calls',

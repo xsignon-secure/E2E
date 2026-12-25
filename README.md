@@ -216,8 +216,9 @@ a repository's `.agents/` on first run.
 <summary><b>ChatGPT, claude.ai and other remote-only clients</b></summary>
 
 Some clients only accept a remote HTTPS server. This repo ships a Streamable HTTP bridge you
-can host for free on Vercel, with OAuth sign-in for claude.ai connectors (dynamic registration
-and Client ID Metadata Documents). See [Hosted endpoint](docs/hosted-endpoint.md). On Vercel the
+can host for free on Vercel, with OAuth sign-in for claude.ai connectors, Claude Code, Codex and
+Cursor. The access key it asks for is the `PW_MCP_HTTP_TOKEN` you set on your own deployment;
+the local install never asks for one. See [Hosted endpoint](docs/hosted-endpoint.md). On Vercel the
 page tools (inspect a page, check selectors, accessibility and Web Vitals audits) run on a
 bundled Chromium against public URLs. Running and fixing your own tests needs your project, so
 use the local install for that.
@@ -651,8 +652,9 @@ a test.
 
 ## 🆕 Recent releases
 
-- **0.16.3:** Claude Code, Codex and Cursor can sign in to a token-protected hosted endpoint,
-  and Playwright 1.66.1.
+- **0.16.3:** the GitHub Action loads again (its `action.yml` was not valid YAML since 0.3.2, so
+  update the tag you pin), Claude Code, Codex and Cursor can sign in to a token-protected hosted
+  endpoint, and Playwright 1.66.1.
 - **0.16.2:** the self-hosted history server appends each upload to a journal instead of
   rewriting the whole file, the history server image moves to Node 26, per-client setup for
   Windsurf, Cline and Zed, and dev-only dependency security fixes.
