@@ -2,6 +2,8 @@
 #   docker build -t pw-history history-server
 #   docker run -p 8787:8787 -e HISTORY_TOKENS=web:<token> -v pw-history:/data pw-history
 FROM node:26-alpine
+# Alpine security fixes newer than the base image build.
+RUN apk upgrade --no-cache
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
