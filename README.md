@@ -233,8 +233,8 @@ use the local install for that.
 | Skill only, any agent | `npx skills add xsignon-secure/E2E` |
 | MCP Registry | `io.github.xsignon-secure/E2E` ([listing](https://registry.modelcontextprotocol.io/)); registry-aware clients find it there |
 | Docker | `docker run -i --rm -v "$PWD:/work" ghcr.io/xsignon-secure/playwright-e2e-mcp` (published on each release; see [Development](docs/development.md#docker)) |
-| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.18.1` (pin a release tag) |
-| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.18.1/playwright-e2e-mcp-0.18.1.tgz` |
+| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.19.0` (pin a release tag) |
+| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.19.0/playwright-e2e-mcp-0.19.0.tgz` |
 | Local checkout | `"command": "node", "args": ["/path/to/E2E/dist/index.js"]` |
 
 </details>
@@ -465,7 +465,7 @@ steps:
   - uses: actions/setup-node@v6
     with: { node-version: 24 }
   - run: npm ci && npx playwright install --with-deps chromium
-  - uses: xsignon-secure/E2E@v0.18.1
+  - uses: xsignon-secure/E2E@v0.19.0
     with:
       flaky-runs: 3      # 0 skips the flaky verdict
       suggest: 2         # suggest-fix diffs for the first 2 failures
@@ -656,6 +656,10 @@ a test.
 
 ## 🆕 Recent releases
 
+- **0.19.0:** page steps can upload files, drag and drop, and answer browser dialogs;
+  `inspect-page` and `get-failure` can return a screenshot; and the server starts with 8 tools and
+  loads the rest on request, so if tools seem to be missing add `--tools=all`
+  ([notes](release-notes/v0.19.0.md)).
 - **0.18.1:** the page tools (`inspect-page`, `validate-selector` and the two audits) are no longer
   marked read-only, because their steps can click and submit; your client may ask before running
   them ([notes](release-notes/v0.18.1.md)).
