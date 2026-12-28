@@ -10,15 +10,18 @@ import { assertRealPathInside, relativeToRoot, sanitizeUserPath, toNativePath } 
 
 const MAX_UPLOAD_FILES = 10;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const KEY_FILE = /\.(pem|key|p12|pfx)$|^id_(rsa|ed25519|ecdsa)/i;
+const SECRET_FILE = /\.(pem|key|p12|pfx|ppk|jks|keystore|env)$|^id_(rsa|dsa|ed25519|ecdsa)/i;
+/** Private keys, also inside JSON (a cloud service account) and PuTTY files. */
+const KEY_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY|^PuTTY-User-Key-File-/;
 
 function isSensitivePath(relative: string): boolean {
   const segments = relative.split(/[\\/]/);
-  return segments.some((segment) => segment.startsWith('.')) || KEY_FILE.test(segments[segments.length - 1]);
+  return segments.some((segment) => segment.startsWith('.')) || SECRET_FILE.test(segments[segments.length - 1]);
 }
 
 /** A Playwright storageState file, whatever it is called. */
 function isSavedLogin(text: string): boolean {
+  if (!text.startsWith('{')) return false;
   try {
     const data = JSON.parse(text) as { cookies?: unknown; origins?: unknown } | null;
     return Array.isArray(data?.cookies) && Array.isArray(data.origins);
@@ -53,7 +56,8 @@ export async function resolveUploadFiles(files: string[], root: string): Promise
     if (info.size > MAX_UPLOAD_BYTES) {
       throw new PlaywrightMcpError(`${file} is larger than 10 MB`, 'INVALID_INPUT', { hint: 'Use a smaller fixture.' });
     }
-    if (/\.json$/i.test(native) && isSavedLogin(await readFile(native, 'utf8'))) throw refuse(file);
+    const text = (await readFile(native, 'utf8')).trim();
+    if (KEY_TEXT.test(text) || isSavedLogin(text)) throw refuse(file);
     out.push(native);
   }
   return out;

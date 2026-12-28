@@ -1045,6 +1045,8 @@ export interface BrowserScriptConfig extends Omit<ResolvedPageState, never> {
   /** inspect: also save a JPEG of the viewport here, under maxShotBytes. */
   viewportShotPath?: string;
   maxShotBytes?: number;
+  /** inspect: when the viewport screenshot must be done (epoch ms), so it never uses up the call. */
+  shotDeadline?: number;
   /** Capture the full scrollable page (mode: 'screenshot'). */
   fullPage?: boolean;
   /** a11y: path of axe.min.js, the axe tags to run, and nodes kept per rule. */

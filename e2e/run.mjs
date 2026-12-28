@@ -264,6 +264,11 @@ done.ondragover = (e) => e.preventDefault();
 done.ondrop = (e) => { e.preventDefault(); done.append(document.getElementById('card')); document.querySelector('h2').textContent = 'Done (1)'; };</script>`);
         return;
       }
+      if (req.method === 'GET' && req.url === '/never.woff2') return; // no answer on purpose
+      if (req.method === 'GET' && req.url === '/stuck-font') {
+        html(`<style>@font-face { font-family: Stuck; src: url(/never.woff2); } button { font-family: Stuck; }</style><button>Pay now</button>`);
+        return;
+      }
       if (req.method === 'GET' && req.url === '/secret') {
         html(`<h1>Sign in</h1><label>Password <input type="password"></label><iframe srcdoc="<label>PIN <input type='password'></label>"></iframe>`);
         return;
@@ -731,6 +736,14 @@ async function phaseLivePage(client, origin) {
   check('password fields are painted over, in iframes too', imageA !== undefined && imageA.data === imageB?.data, `${imageA?.data.length} vs ${imageB?.data.length}`);
   const savedShot = /also saved as `([^`]+)`/.exec(shotA.text)?.[1];
   check('the screenshot is kept in the project data folder', savedShot !== undefined && existsSync(path.join(fixtureRoot, savedShot)), shotA.text.slice(0, 500));
+
+  // A font that never arrives holds up the picture, not the page data.
+  const stuck = await callTool(client, 'inspect-page', { url: `${origin}/stuck-font`, screenshot: true, timeoutMs: 9_000 }, 60_000);
+  check('a screenshot that cannot finish is left out and the call succeeds', !stuck.isError && stuck.text.includes('**Screenshot:** left out') && stuck.text.includes('Pay now'), stuck.text.slice(0, 400));
+
+  // A walked flow must say that nothing answered its dialog.
+  const walkedDialog = await callTool(client, 'generate-e2e-test', { description: 'delete card', pageUrl: `${origin}/board`, steps: [press('Delete')], write: false }, 60_000);
+  contains('walk: an unanswered dialog is reported', walkedDialog.text, 'A dialog ("Delete the card?") was dismissed');
 
   // blockWrites: the POST is aborted before it reaches the server.
   fixtureState.orders = 0;

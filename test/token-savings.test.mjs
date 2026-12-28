@@ -219,6 +219,17 @@ test('a stdio server with no tool setting starts with the core loop and load-too
   assert.ok(JSON.stringify(definitions).length / 4 < 3000, 'under 3,000 tokens of definitions');
 });
 
+test('the triage prompt says how to load the tools the default hides', async () => {
+  const client = stdioClient(['--tools=auto']);
+  try {
+    await client.init();
+    const prompt = await client.request('prompts/get', { name: 'triage-flaky-tests' });
+    assert.match(prompt.result.messages[0].content.text, /load-tools.*\["triage"\]/);
+  } finally {
+    client.close();
+  }
+});
+
 test('a blank or misspelled tool setting falls back to the same default', async () => {
   assert.deepEqual(namesOf(await listedOverStdio([], ' ')), CORE_AND_LOADER);
   assert.deepEqual(namesOf(await listedOverStdio(['--tools=al'])), CORE_AND_LOADER);

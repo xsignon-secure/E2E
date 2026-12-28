@@ -159,7 +159,7 @@ export const inspectPageTool = {
           projectRoot: root,
           url,
           view,
-          ...(shotPath ? { viewportShotPath: shotPath, maxShotBytes: MAX_IMAGE_BYTES } : {}),
+          ...(shotPath ? { viewportShotPath: shotPath, maxShotBytes: MAX_IMAGE_BYTES, shotDeadline: Date.now() + timeoutMs - 2_000 } : {}),
           selector: args.selector,
           waitFor: args.waitFor,
           waitUntil: args.waitUntil,

@@ -76,8 +76,9 @@ not marked read-only (0.18.1+), and a client may ask before it runs them.
 
 **Upload files** (0.19.0+) with `{ "type": "upload", "locator": "getByLabel('CV')", "files": ["tests/fixtures/cv.pdf"] }`:
 1 to 10 files inside the project, 10 MB each. The locator is a file input, or a button that opens a
-file chooser. Hidden files and folders (`.env`, `.git`, `.auth`), keys (`*.pem`, `id_rsa`) and saved
-logins are refused, so a page cannot talk the agent into sending them. Not available on the hosted endpoint.
+file chooser. Hidden files and folders (`.env`, `.git`, `.auth`), `*.env`, private keys and saved logins are
+refused by name and by content, so a page cannot easily talk the agent into sending them. Other secrets,
+such as a password in a plain text file, are not recognized. Not available on the hosted endpoint.
 
 **See the page** (0.19.0+): `inspect-page` with `"screenshot": true` also returns the visible page as an image, after
 the steps. Password and one-time-code fields are painted black. The picture is left out, with a note, when it is

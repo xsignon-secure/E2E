@@ -85,6 +85,22 @@ test('an upload that went through a file chooser is written as one', async () =>
   );
 });
 
+const KEY = '-----BEGIN PRIVATE KEY-----';
+for (const [name, data] of [
+  ['config/prod.env', 'E2E_PASSWORD=x'],
+  ['keys/id_dsa', 'x'],
+  ['keys/k.ppk', 'x'],
+  ['keys/k.jks', 'x'],
+  ['keys/deploy_key', KEY.replace('PRIVATE', 'OPENSSH PRIVATE')],
+  ['service-account.json', JSON.stringify({ type: 'service_account', private_key: `${KEY}\nx` })],
+  ['auth/user.txt', JSON.stringify({ cookies: [], origins: [] })],
+]) {
+  test(`a secret is refused by what it holds, not only its usual name: ${name}`, async () => {
+    put(name, data);
+    await assert.rejects(resolveUploadFiles([name], root), /Not uploading/);
+  });
+}
+
 test('drag needs both ends and is written into specs', async () => {
   const [drag] = await resolve([{ type: 'drag', locator: "getByText('Card')", to: "getByTestId('done')" }]);
   assert.equal(drag.label, "drag getByText('Card') to getByTestId('done')");

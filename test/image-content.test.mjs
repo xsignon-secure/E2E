@@ -73,6 +73,17 @@ test('get-failure returns the screenshot of the failure when asked', async () =>
   assert.equal(quiet.content.length, 1, 'no image unless asked');
 });
 
+test('get-failure says how to load the page tools it recommends', async () => {
+  const root = tempRoot();
+  const parsed = JSON.parse(report(root, []));
+  parsed.suites[0].specs[0].tests[0].results[0].error.message = "waiting for locator('#x')";
+  const { failures } = parseReportJson(JSON.stringify(parsed), root, 10);
+  const store = createToolStore();
+  store.setLastRun({ projectRoot: root, result: { ok: false, command: 'x', durationMs: 1, exitCode: 1, stderrTail: '', failures } });
+  const { content } = await getFailureTool.handler({}, { logger: logger.child({ tool: 'test' }), store, projectRoot: root });
+  assert.match(content[0].text, /validate-selector.*load-tools.*\["inspect"\]/);
+});
+
 test('get-failure says how to get a screenshot when there is none', async () => {
   const none = await failureWith(tempRoot(), []);
   assert.equal(none.content.length, 1);

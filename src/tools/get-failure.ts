@@ -60,7 +60,7 @@ function nextSteps(failure: TestFailure, index: number): string[] {
     const selectorMatch = /locator\((['"`])(.+?)\1\)/.exec(failure.message);
     const selector = selectorMatch ? selectorMatch[2] : '<your-selector>';
     steps.push(
-      `Verify the selector against the live page: \`validate-selector\` with \`selector: "${selector}"\`, or \`inspect-page\` to see the real DOM.`,
+      `Verify the selector against the live page: \`validate-selector\` with \`selector: "${selector}"\`, or \`inspect-page\` to see the real DOM. If they are not in your tool list, call \`load-tools\` with \`load: ["inspect"]\` first.`,
     );
   }
   if (failure.failureKind === 'server-unreachable') {

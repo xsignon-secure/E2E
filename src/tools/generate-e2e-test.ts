@@ -37,6 +37,7 @@ import {
   clipLines,
   codeFence,
   describeRouteHits,
+  describeSteps,
   formatDuration,
   guard,
   pageActionSchema,
@@ -691,6 +692,7 @@ async function walkFlow(
   if (!targetPath) lines.push(declined ? '_Not written: you declined. The code is below._' : '_Not written (`write: false`) — code below._');
   lines.push(
     `**Walked:** ${steps.length} step(s) from ${entryUrl}${data.finalUrl && data.finalUrl !== entryUrl ? ` → ${data.finalUrl}` : ''}, every locator acted on the live page`,
+    ...describeSteps(undefined, undefined, data.stepWarnings),
   );
   const mocks = describeRouteHits(state, data.routeHits);
   if (mocks.length > 0) lines.push(...mocks);

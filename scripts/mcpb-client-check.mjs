@@ -52,6 +52,8 @@ const EXPECTED_TOOLS = [
   'suggest-fix',
   'validate-selector',
 ];
+/** What it lists before `load-tools` is called. */
+const EXPECTED_AT_START = ['check-test-change', 'diagnose-flaky', 'get-failure', 'get-run-status', 'list-tests', 'load-tools', 'run-test', 'suggest-fix'];
 const EXPECTED_PROMPTS = ['fix-failing-test', 'triage-flaky-tests'];
 
 const scratch = [];
@@ -138,6 +140,18 @@ async function main() {
   });
 
   const client = new Client({ name: 'mcpb-client-check', version: '1.0.0' }, { capabilities: {} });
+  try {
+    await checkServer(client, transport, manifest);
+  } finally {
+    // Also after a failed check: an open client keeps this process alive.
+    await client.close().catch(() => undefined);
+  }
+
+  for (const line of checks) console.log(`PASS ${line}`);
+  console.log(`client check: ${checks.length} checks passed`);
+}
+
+async function checkServer(client, transport, manifest) {
   await client.connect(transport);
 
   const version = client.getServerVersion();
@@ -147,9 +161,12 @@ async function main() {
     `got ${JSON.stringify(version)} for bundle version ${manifest.version}`,
   );
 
+  const atStart = (await client.listTools()).tools.map((tool) => tool.name).sort();
+  expect('tools/list starts with the core tools and load-tools', atStart.join() === EXPECTED_AT_START.join(), `got ${atStart.join(', ')}`);
+  await client.callTool({ name: 'load-tools', arguments: { load: ['all'] } });
   const tools = (await client.listTools()).tools.map((tool) => tool.name);
   const missingTools = EXPECTED_TOOLS.filter((name) => !tools.includes(name));
-  expect(`tools/list advertised all ${EXPECTED_TOOLS.length} tools`, missingTools.length === 0, `missing ${missingTools.join(', ')}`);
+  expect(`load-tools turned on all ${EXPECTED_TOOLS.length} tools`, missingTools.length === 0, `missing ${missingTools.join(', ')}`);
 
   const prompts = (await client.listPrompts()).prompts.map((prompt) => prompt.name);
   const missingPrompts = EXPECTED_PROMPTS.filter((name) => !prompts.includes(name));
@@ -161,10 +178,6 @@ async function main() {
   expect('callTool list-tests returned content', listing.length > 0, `result was ${JSON.stringify(listed).slice(0, 200)}`);
   expect('callTool list-tests found the fixture specs', /pass\.spec\.ts/.test(listing), `listing was: ${listing.slice(0, 200)}`);
 
-  await client.close();
-
-  for (const line of checks) console.log(`PASS ${line}`);
-  console.log(`client check: ${checks.length} checks passed`);
 }
 
 try {

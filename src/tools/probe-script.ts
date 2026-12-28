@@ -587,7 +587,9 @@ async function viewportShot(page) {
   const mask = page.frames().map((frame) => frame.locator(secret));
   try {
     for (const quality of [70, 40]) {
-      const bytes = await page.screenshot({ type: 'jpeg', quality: quality, scale: 'css', mask: mask, maskColor: '#000000', timeout: 10000 });
+      const left = Math.min(10000, cfg.shotDeadline - Date.now());
+      if (left < 300) return { saved: false, note: 'no time was left for it; raise timeoutMs' };
+      const bytes = await page.screenshot({ type: 'jpeg', quality: quality, scale: 'css', mask: mask, maskColor: '#000000', timeout: left });
       if (bytes.length > cfg.maxShotBytes) continue;
       fs.writeFileSync(cfg.viewportShotPath, bytes, { mode: 0o600 });
       return { saved: true };
