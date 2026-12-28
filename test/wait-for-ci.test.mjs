@@ -8,7 +8,8 @@ import { evaluateChecks, REQUIRED_CHECKS, waitForChecks } from '../scripts/wait-
 const T1 = '2026-12-28T10:00:00Z';
 const T2 = '2026-12-28T11:00:00Z';
 const run = (name, status, conclusion, started_at) => ({ name, status, conclusion, started_at });
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+/** Git checks files out with CRLF on Windows. */
+const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('passes when every required check succeeded', () => {
   assert.equal(evaluateChecks([run('a', 'completed', 'success', T1)], ['a']).state, 'passed');
