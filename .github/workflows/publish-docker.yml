@@ -22,8 +22,25 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    name: wait for CI on this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      checks: read # read the commit's CI results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/wait-for-ci.mjs "$REF"
+        env:
+          REF: ${{ inputs.tag && format('tags/{0}', inputs.tag) || github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+
   publish:
     name: build, check and push the image
+    needs: gate
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
