@@ -38,7 +38,7 @@ Decisions that follow from this:
   loop (run, status, failure, fix, flaky, heal guard, list), about 2.4k tokens. `triage`,
   `inspect` and `author` cover the other jobs. Profiles are resolved in `resolveToolSelection`
   in `src/server.ts`.
-- **Load on request.** `--tools=auto` registers every tool but lists only the core loop and
+- **Load on request.** The default over stdio (`--tools=auto`) registers every tool but lists only the core loop and
   `load-tools`; `load-tools` turns on a profile or named tools and sends one
   `notifications/tools/list_changed`. Only the stdio server keeps that state for the
   connection, so the stateless HTTP bridge (a server per request) lists every tool instead.

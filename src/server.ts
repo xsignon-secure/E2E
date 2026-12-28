@@ -370,10 +370,10 @@ export interface CreateServerOptions {
   /** Aborted when the HTTP client goes away; combined with the MCP request signal. */
   requestSignal?: AbortSignal;
   /**
-   * Allow `PW_MCP_TOOLS=auto` (load more tools on request). Only a server
-   * that lives for the whole connection can keep loaded tools, so stdio
-   * sets this; the stateless HTTP bridge, which builds a server per
-   * request, lists every selected tool instead.
+   * Allow `PW_MCP_TOOLS=auto` (load more tools on request) and make it the
+   * default. Only a server that lives for the whole connection can keep
+   * loaded tools, so stdio sets this; the stateless HTTP bridge, which
+   * builds a server per request, lists every selected tool instead.
    */
   lazyTools?: boolean;
 }
@@ -454,6 +454,15 @@ export function resolveToolSelection(spec: string | undefined): { tools?: string
   if (selected.size === 0) return { unknown };
   // Keep the registry's order so tools/list is stable.
   return { tools: TOOLS.map((tool) => tool.name).filter((name) => selected.has(name)), unknown, ...(lazy ? { lazy } : {}) };
+}
+
+/**
+ * The selection a stdio server starts with. No setting, or one that names
+ * nothing known, means `auto`: about 2.6k tokens of definitions instead of 13k.
+ */
+export function resolveStdioSelection(spec: string | undefined): ReturnType<typeof resolveToolSelection> {
+  const resolved = resolveToolSelection(spec);
+  return resolved.tools ? resolved : { ...resolveToolSelection(LAZY_PROFILE), unknown: resolved.unknown };
 }
 
 export function resolveDefaultProjectRoot(): string {
@@ -583,8 +592,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
 
   let selection = options.tools;
   let lazy = false;
-  if (!selection && process.env.PW_MCP_TOOLS) {
-    const resolved = resolveToolSelection(process.env.PW_MCP_TOOLS);
+  if (!selection) {
+    const resolved = options.lazyTools ? resolveStdioSelection(process.env.PW_MCP_TOOLS) : resolveToolSelection(process.env.PW_MCP_TOOLS);
     if (resolved.unknown.length > 0) {
       logger.warn('PW_MCP_TOOLS names unknown tools or profiles; ignoring them', {
         unknown: resolved.unknown,
@@ -730,6 +739,6 @@ export async function startServer(): Promise<void> {
   logger.info('serving over stdio', {
     version: SERVER_VERSION,
     projectRoot: resolveDefaultProjectRoot(),
-    tools: resolveToolSelection(process.env.PW_MCP_TOOLS).tools ?? TOOLS.map((tool) => tool.name),
+    tools: resolveStdioSelection(process.env.PW_MCP_TOOLS).tools,
   });
 }

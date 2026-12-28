@@ -2,7 +2,8 @@
 
 [← README](../README.md) · [Hosted endpoint](hosted-endpoint.md) · [Development](development.md)
 
-Every argument of the twenty-one tools, with example output. The short list is in the
+Every argument of the twenty-one tools, with example output. Over stdio the server starts with the
+core tools; `load-tools` turns on the others (`--tools=all` lists them all). The short list is in the
 [README](../README.md#-tools).
 
 ## Structured results

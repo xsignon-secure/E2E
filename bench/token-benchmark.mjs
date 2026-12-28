@@ -155,12 +155,12 @@ function rawTestRun(env) {
 
 const count = (n) => n.toLocaleString('en-US');
 
-/** This server over stdio, with `profile` as PW_MCP_TOOLS (unset loads every tool). */
-function startOurs(env = {}, profile) {
+/** This server over stdio, with `profile` as PW_MCP_TOOLS. */
+function startOurs(env = {}, profile = 'all') {
   return new Client(
     process.execPath,
     [path.join(repoRoot, 'dist', 'index.js')],
-    { ...env, PW_MCP_PROJECT_ROOT: project, PW_MCP_HISTORY: '0', LOG_LEVEL: 'silent', ...(profile ? { PW_MCP_TOOLS: profile } : {}) },
+    { ...env, PW_MCP_PROJECT_ROOT: project, PW_MCP_HISTORY: '0', LOG_LEVEL: 'silent', PW_MCP_TOOLS: profile },
     repoRoot,
   ).init();
 }
@@ -267,7 +267,7 @@ async function main() {
   const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   const pwPkg = JSON.parse(readFileSync(path.join(repoRoot, 'node_modules', 'playwright', 'package.json'), 'utf8'));
   const wire = `Full \`tools/list\` on the wire, output schemas and annotations included: ${count(tokens(coreDefs))} (\`core\`), ${count(tokens(first.oursDefs))} (all tools), ${count(tokens(first.pwDefs))} (Playwright MCP).`;
-  const autoLine = `With \`--tools=auto\` (the core loop plus \`load-tools\`, which turns on the other tools when the agent asks for them) the model starts with ${count(modelTokens(autoDefs))} tokens of tool definitions instead of ${count(modelTokens(first.oursDefs))}.`;
+  const autoLine = `By default (\`--tools=auto\`: the core loop plus \`load-tools\`, which turns on the other tools when the agent asks for them) the model starts with ${count(modelTokens(autoDefs))} tokens of tool definitions instead of ${count(modelTokens(first.oursDefs))}.`;
   const pageTable = [
     '| Looking at the storefront page | Tokens |',
     '| --- | ---: |',

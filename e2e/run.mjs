@@ -1224,6 +1224,7 @@ async function main() {
       PW_MCP_PROJECT_ROOT: fixtureRoot,
       FIXTURE_PORT: new URL(fixture.origin).port,
       PW_MCP_SHUFFLE_SEEDS: '1,4,2',
+      PW_MCP_TOOLS: 'all',
       E2E_PASSWORD: LOGIN_PASSWORD,
       E2E_TOTP_SECRET: LOGIN_TOTP_SECRET,
       LOG_LEVEL: process.env.E2E_LOG_LEVEL ?? 'warn',
