@@ -157,7 +157,7 @@ export const validateSelectorTool = {
         if (blocked.length > 0) lines.push(...blocked, '');
         const tabs = describeTabs(data.tabs);
         if (tabs.length > 0) lines.push(...tabs, '');
-        const login = loginHint(data.finalUrl, state);
+        const login = loginHint(data.finalUrl, state, data.httpStatus);
         if (login) lines.push(`> 🔒 ${login}`, '');
         lines.push(
           "**How to fix:** confirm the element exists in this state. It may render late (pass `waitFor`), appear only after an interaction (pass `actions`), sit inside an iframe (start the locator with `frameLocator('#frame')`), or live in a popup or new tab (add a `switchTab` step after the click that opens it). Run **inspect-page** with `view: 'locators'` on the same URL to list real, verified locators.",

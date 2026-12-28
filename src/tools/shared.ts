@@ -954,10 +954,28 @@ export function describeRouteHits(state: ResolvedPageState, hits: number[] | und
   });
 }
 
+/**
+ * Whether a URL path names a login screen: a part of it is `login`, `sign-in`,
+ * `auth`..., alone or with one more word (`user-login`, `signin-oidc`). Longer
+ * parts are titles, e.g. an article on `biometric-only-authentication-at-work`.
+ */
+export function isLoginPath(pathname: string): boolean {
+  return pathname.split('/').some((part) => {
+    const words = part
+      .toLowerCase()
+      .replace(/\.[a-z]+$/, '')
+      .replace(/(log|sign)[-_]in(?![a-z])/g, '$1in');
+    if (/^(auth|sso|oauth2?|authorize|authenticate|authentication)$/.test(words)) return true;
+    return /login|signin/.test(words) && words.split(/[-_.]/).length <= 2;
+  });
+}
+
 /** A hint when an unauthenticated page landed on a login screen. */
-export function loginHint(finalUrl: string | undefined, state: ResolvedPageState): string | undefined {
+export function loginHint(finalUrl: string | undefined, state: Pick<ResolvedPageState, 'storageState'>, httpStatus?: number): string | undefined {
   if (state.storageState || !finalUrl) return undefined;
-  if (!/(log-?in|sign-?in|auth|sso|oauth)/i.test(new URL(finalUrl).pathname)) return undefined;
+  // A missing or broken page is not a login screen, whatever its address says.
+  if (httpStatus !== undefined && httpStatus >= 400 && httpStatus !== 401 && httpStatus !== 403) return undefined;
+  if (!isLoginPath(new URL(finalUrl).pathname)) return undefined;
   return 'This looks like a login page. Pass `storageState` (a Playwright session file such as playwright/.auth/user.json) to inspect the page as a signed-in user, or `actions` to log in first.';
 }
 
@@ -1217,6 +1235,8 @@ export interface AccessibilityScan {
   violations: AccessibilityViolation[];
   passes: number;
   incomplete: number;
+  /** The rules axe could not decide, for a person to check. */
+  manual?: AccessibilityViolation[];
   scopeMissing?: boolean;
 }
 

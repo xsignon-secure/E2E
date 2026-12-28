@@ -157,6 +157,17 @@ export function renderAudit(
     lines.push('');
   });
 
+  if (scan.manual?.length) {
+    lines.push('### Check by hand', '', 'axe could not decide these. They are not failures; look at each element and judge it.', '');
+    for (const rule of scan.manual) {
+      const where = rule.nodes.map((node) => `\`${nodeLocator(node, data) ?? node.target}\``).join(', ');
+      const more = rule.nodeCount > rule.nodes.length ? ` and ${rule.nodeCount - rule.nodes.length} more` : '';
+      const why = rule.nodes[0] ? fixLine(rule.nodes[0].summary) : '';
+      lines.push(`- \`${rule.id}\`: ${rule.help}. ${where}${more}${why ? `: ${why}` : ''}`);
+    }
+    lines.push('');
+  }
+
   if (shown.length > 0) {
     const tagList = (options.tags ?? [...DEFAULT_AXE_TAGS]).map((t) => `'${t}'`).join(', ');
     lines.push(
@@ -224,7 +235,7 @@ export const auditAccessibilityTool = {
         routeLines: describeRouteHits(state, outcome.data.routeHits),
         selector: args.selector,
       });
-      const login = loginHint(outcome.data.finalUrl, state);
+      const login = loginHint(outcome.data.finalUrl, state, outcome.data.httpStatus);
       if (login) text += `\n\n> 🔒 ${login}`;
       const data = outcome.data;
       const shown = outcome.data.a11y.violations.filter((v) => impactRank(v.impact) <= impactRank(args.minImpact ?? 'minor'));

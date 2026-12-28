@@ -412,10 +412,10 @@ It ends with an `@axe-core/playwright` check for the spec, so the page stays fix
 | `url` | string | Page to measure (required) |
 | `throttle` | `none` \| `mobile` | `mobile` is Lighthouse's phone preset: 412×823 touch viewport, 4x CPU slowdown, slow 4G. Default `none` (desktop, unthrottled) |
 | `cpuSlowdown` | number | Override the CPU slowdown factor (1–20) |
-| `runs` | number | Load the page 1–5 times and report the median (default `1`); the LCP range is shown |
+| `runs` | number | Load the page 1–5 times and report the median (default `1`); the LCP range is shown. Without `timeoutMs`, runs that would pass 45 s in total are skipped and the result says so, because many MCP clients drop a call after 60 s |
 | `budgets` | object | `{ lcpMs, cls, inpMs, tbtMs, fcpMs, ttfbMs, transferKb, requests }`, any subset. With budgets the verdict is pass/fail; without, metrics are rated against Google's thresholds |
 | `settleMs` | number | Keep observing after load for late images and shifts (default `1500`) |
-| `waitFor` / `waitUntil` / `timeoutMs` | — | As with `inspect-page` (`waitUntil` default `load`, `timeoutMs` per run, default `60000`) |
+| `waitFor` / `waitUntil` / `timeoutMs` | — | As with `inspect-page` (`waitUntil` default `load`, `timeoutMs` is per run; by default the whole audit gets `45000`) |
 | `storageState` / `headers` / `actions` / `routes` / `viewport` | — | [Page state](#page-state-signed-in-pages-headers-and-steps). Clicks and key presses in `actions` are measured as interactions (INP) |
 
 The metrics come from the browser's own performance entries (the same ones Lighthouse and

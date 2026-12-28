@@ -55,3 +55,21 @@ test('renderAudit hides violations below minImpact and reports a clean page', ()
   const missing = renderAudit('http://app/', { ...data, a11y: { passes: 0, incomplete: 0, violations: [], scopeMissing: true } }, { selector: '#nope' });
   assert.ok(missing.includes('`#nope` matched no element'));
 });
+
+test('renderAudit names the items a person has to check', () => {
+  const manual = [
+    {
+      id: 'color-contrast',
+      impact: 'serious',
+      help: 'Elements must meet minimum color contrast ratio thresholds',
+      helpUrl: 'http://axe/color-contrast',
+      tags: ['wcag143'],
+      nodeCount: 5,
+      nodes: [{ target: '.hero p', html: '<p>', summary: 'Fix any of the following:\n  The background color could not be determined due to a background image', element: -1 }],
+    },
+  ];
+  const text = renderAudit('http://app/', { elements: [], elementCount: 0, matchCount: 0, a11y: { passes: 20, incomplete: 1, manual, violations: [] } }, {});
+  assert.match(text, /^## ✅ No accessibility violations/);
+  assert.match(text, /### Check by hand/);
+  assert.match(text, /`color-contrast`: .* `\.hero p` and 4 more: The background color could not be determined due to a background image/);
+});

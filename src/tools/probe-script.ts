@@ -1138,7 +1138,7 @@ let serverPlaywrightVersion = '';
       await page.evaluate(require('node:fs').readFileSync(cfg.axeSourcePath, 'utf8'));
       data = await page.evaluate(async (input) => {
         const h = window.__pwmcp;
-        const options = { resultTypes: ['violations'] };
+        const options = { resultTypes: ['violations', 'incomplete'] };
         if (input.tags && input.tags.length) options.runOnly = { type: 'tag', values: input.tags };
         let scope = document;
         if (input.selector) {
@@ -1147,7 +1147,7 @@ let serverPlaywrightVersion = '';
         }
         const result = await window.axe.run(scope, options);
         h.els = [];
-        const violations = result.violations.map((v) => ({
+        const describeRule = (v) => ({
           id: v.id,
           impact: v.impact || 'minor',
           help: v.help,
@@ -1170,13 +1170,15 @@ let serverPlaywrightVersion = '';
               element: element,
             };
           }),
-        }));
+        });
+        const violations = result.violations.map(describeRule);
+        const manual = result.incomplete.map(describeRule);
         return {
           matchCount: violations.length,
           elementCount: h.els.length,
           elements: h.els.map((el) => h.describe(el)),
           title: document.title,
-          a11y: { violations: violations, passes: result.passes.length, incomplete: result.incomplete.length },
+          a11y: { violations: violations, passes: result.passes.length, incomplete: result.incomplete.length, manual: manual },
         };
       }, { tags: cfg.axeTags || [], selector: cfg.selector, maxNodes: cfg.maxNodes || 3 });
       await attachLocators(page, data.elements, 40, 2);
