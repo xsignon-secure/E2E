@@ -52,6 +52,12 @@ issues in Playwright or the MCP SDK themselves (report those upstream).
   the server's startup environment from `/proc`. That is why only token holders
   can run project code; keep other secrets out of the bridge's environment, or run
   it under a separate user.
+- **Page steps act on the real page**: `actions` click, type and submit like a person
+  would, so `inspect-page`, `validate-selector`, `audit-accessibility` and
+  `audit-performance` are not marked read-only and clients can ask before running them.
+  To protect real data pass `blockWrites: true`, or set `PW_MCP_BLOCK_WRITES=1` for every
+  call: POST, PUT, PATCH and DELETE requests that no mock answers are aborted. It does
+  not stop a page that changes data through a GET request.
 - **SSRF guard**: on the HTTP bridge (or with `PW_MCP_BLOCK_PRIVATE_URLS=1`) the URL tools
   refuse hosts that resolve to loopback, private, link-local/metadata or reserved
   addresses, and route the browser through a local proxy that applies the same check

@@ -70,6 +70,9 @@ out; results still carry the same fields.
 | `channel` | `chrome` \| `chrome-beta` \| `msedge` \| `msedge-beta` | Run the installed Google Chrome or Microsoft Edge instead of bundled Chromium (`npx playwright install chrome` or `msedge`). Chromium engine only; not on the hosted endpoint |
 | `connect` | string | Use a remote browser instead of launching one: a Playwright server endpoint `ws://…` / `wss://…` (`npx playwright run-server`, Browserless, Moon, a device cloud's Playwright endpoint), or `cdp:` + a Chrome DevTools URL (`cdp:http://localhost:9222`, Chromium only). `{{env:NAME}}` tokens are filled from the environment (`E2E_*`, `TEST_*`, `PW_*`, `PLAYWRIGHT_*`, `LOGIN_*`), so an access key never goes through chat. A `connect` URL the agent passes may only carry `{{env:…}}` values to `localhost`, the host of `PW_MCP_CONNECT`, or a host listed in `PW_MCP_CONNECT_HOSTS`. Defaults to `PW_MCP_CONNECT`. Not with `channel`; local server only |
 
+Steps act on the real page: a click can submit a form or delete a record. The page tools are therefore
+not marked read-only (0.18.1+), and a client may ask before it runs them.
+
 Mocks make states that are hard to reach easy to inspect, audit or measure: the error
 banner after a 500, the empty list, the spinner of a slow API, the page without a
 third-party script. The response says how many requests each mock handled and flags a mock
