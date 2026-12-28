@@ -140,7 +140,7 @@ or go to **Settings → MCP → Add new MCP server** and paste the standard conf
 project only, put it in `.cursor/mcp.json`.
 
 Only fixing failing tests? [Install the core tools only](https://cursor.com/en/install-mcp?name=playwright-e2e&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsYXl3cmlnaHQtZTJlLW1jcCIsIi0tdG9vbHM9Y29yZSJdfQ==): the seven-tool fix loop
-(`--tools=core`), about 2.4k tokens of tool definitions instead of 12.8k.
+(`--tools=core`), about 2.4k tokens of tool definitions instead of 13k.
 
 </details>
 
@@ -383,7 +383,7 @@ command for your setup. Upgrade notes for each release are on the
 ### 🚀 Built for agents in 2026
 
 - **Lean on context.** Start with `--tools=auto` (about 2.6k tokens of tool definitions instead of
-  12.8k) and the agent loads the page, audit or history tools when it needs them, or pick a
+  13k) and the agent loads the page, audit or history tools when it needs them, or pick a
   profile: `core`, `triage`, `inspect`, `author`.
 - **Interactive test report** in MCP Apps clients (Claude, ChatGPT, Cursor): filter failures, see
   expected vs. received, re-run or "Ask to fix" in one click.
@@ -416,6 +416,7 @@ command for your setup. Upgrade notes for each release are on the
 | `save-login` | **Log in once and save the session** with `{{env:E2E_PASSWORD}}` and `{{totp}}` (2FA codes); reused until it expires; secrets never pass through the chat |
 | `audit-accessibility` | axe-core (WCAG 2.2 AA) violations, worst first, with **verified locators** and a regression check |
 | `audit-performance` | Lab **Web Vitals** (LCP, CLS, TBT, FCP, TTFB, INP), optionally as a throttled phone; names the LCP and shifting elements and returns a budget test |
+| `check-links` | Check **every link of a website** from one page: broken links, links that open a different page, missing `#sections`, each with the pages it is on. No browser needed |
 | `compare-visual-state` | Visual regression: screenshot before/after a change and report *what* moved and how colors shifted |
 
 With `--tools=auto`, a `load-tools` tool turns on more tools mid-session. Two **prompts**,
@@ -544,7 +545,7 @@ pip install pytest-playwright && playwright install chromium
 
 **Pick your tools.** `--tools=` (or `PW_MCP_TOOLS`) takes profiles and tool names:
 `auto` (core loop plus `load-tools`, about 2.6k tokens), `core` (the seven-tool fix loop, about
-2.4k), `triage`, `inspect`, `author`, or all twenty (about 12.8k, the default).
+2.4k), `triage`, `inspect`, `author`, or all twenty-one (about 13k, the default).
 
 <details>
 <summary><b>Environment variables</b></summary>
@@ -614,7 +615,7 @@ re-run). Latest result for the renamed test id ([full output](bench/RESULTS.md))
 | Playwright MCP `browser_navigate` + `browser_snapshot` | 2,284 |
 
 Tokens are characters ÷ 4 and count what the model reads (each tool's name, description and input
-schema). Tool definitions are sent with every request, so with all 20 tools loaded they outweigh
+schema). Tool definitions are sent with every request, so with every tool loaded they outweigh
 the saving on the work itself: use `--tools=core` when you only fix failing tests, or
 `--tools=auto` to start at 2,601 tokens and load more on request. The Playwright MCP route is a
 lower bound: it assumes the agent picks the right locator from the snapshot on the first try,

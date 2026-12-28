@@ -35,6 +35,10 @@
   the elements that shifted, long tasks, render-blocking and heavy requests),
   re-measure with the same settings, then add the budget test it prints. Say
   that these are lab numbers; field data can differ.
+- **Links:** `check-links` with the home page as `url` checks the whole site.
+  Fix broken links and missing sections first, on the pages each one names;
+  ask the user about links that open a different page, and tell them which
+  links could not be checked. If the time ran out, say the result is partial.
 - **Write or review a test:** follow `references/writing-tests.md` (locators,
   web-first assertions, auth setup, test data, network mocking, flake
   patterns, AI chat and streaming UIs), with or without the server.

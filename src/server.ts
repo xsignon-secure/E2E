@@ -1,5 +1,5 @@
 /**
- * MCP server setup: creates the McpServer instance, registers the twenty
+ * MCP server setup: creates the McpServer instance, registers the twenty-one
  * tools (with spec tool annotations) and the workflow prompts, and wires
  * each invocation to a ToolContext (per-tool logger, abort signal, progress
  * reporter, shared store, default project root).
@@ -29,6 +29,7 @@ import { listTestsTool } from './tools/list-tests.js';
 import { validateSelectorTool } from './tools/validate-selector.js';
 import { auditAccessibilityTool } from './tools/audit-accessibility.js';
 import { auditPerformanceTool } from './tools/audit-performance.js';
+import { checkLinksTool } from './tools/check-links.js';
 import { generateE2ETestTool } from './tools/generate-e2e-test.js';
 import { compareVisualStateTool } from './tools/compare-visual-state.js';
 import { diagnoseFlakyTool } from './tools/diagnose-flaky.js';
@@ -221,6 +222,17 @@ const TOOLS: ToolSpec[] = [
     handler: auditPerformanceTool.handler as ToolSpec['handler'],
   },
   {
+    ...checkLinksTool,
+    title: 'Check website links',
+    // Sends GET and HEAD requests only, without cookies or credentials.
+    annotations: {
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    handler: checkLinksTool.handler as ToolSpec['handler'],
+  },
+  {
     ...generateE2ETestTool,
     title: 'Generate an E2E test',
     // Writes a spec file; with overwrite it replaces a spec it generated
@@ -374,14 +386,14 @@ export const READ_ONLY_TOOLS: readonly string[] = ['list-tests', 'get-failure', 
 
 /**
  * Named tool sets for PW_MCP_TOOLS / --tools. Every tool definition costs
- * context on each request (all twenty are ~12.8k tokens), so a client that
+ * context on each request (all twenty-one are ~13k tokens), so a client that
  * only fixes failing suites can load the core loop alone.
  */
 export const TOOL_PROFILES: Readonly<Record<string, readonly string[]>> = {
   all: TOOLS.map((tool) => tool.name),
   core: ['run-test', 'get-run-status', 'get-failure', 'suggest-fix', 'check-test-change', 'diagnose-flaky', 'list-tests'],
   triage: ['run-test', 'get-run-status', 'get-failure', 'load-report', 'diagnose-flaky', 'quarantine', 'analyze-history', 'audit-tests', 'bisect-failure', 'check-test-change', 'check-mocks', 'list-tests'],
-  inspect: ['inspect-page', 'validate-selector', 'compare-visual-state', 'audit-accessibility', 'audit-performance', 'save-login'],
+  inspect: ['inspect-page', 'validate-selector', 'compare-visual-state', 'audit-accessibility', 'audit-performance', 'check-links', 'save-login'],
   author: ['list-tests', 'save-login', 'inspect-page', 'validate-selector', 'generate-e2e-test', 'check-test-change', 'check-mocks', 'run-test'],
 };
 

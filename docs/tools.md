@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Hosted endpoint](hosted-endpoint.md) · [Development](development.md)
 
-Every argument of the twenty tools, with example output. The short list is in the
+Every argument of the twenty-one tools, with example output. The short list is in the
 [README](../README.md#-tools).
 
 ## Structured results
@@ -24,6 +24,7 @@ described by each tool's `outputSchema`:
 | `suggest-fix` | `fix` (`file`, `line`, `before`, `after`, `kind`, `confidence`, `why`, `alternatives`), `applied`, `verified`, `declined` |
 | `audit-accessibility` | `url`, `actions`, `violations[]` (`id`, `impact`, `help`, `helpUrl`, `count`, `elements`: locators of the first 10) |
 | `audit-performance` | `url`, `actions`, `metrics[]` (`id`, `value`, `unit`, `rating`, `budget`, `overBudget`) |
+| `check-links` | `url`, `pages`, `links[]` (`url`, `problem`: `broken`, `missing-section`, `redirected` or `unchecked`, `reason`, `httpStatus`, `finalUrl`, `foundOn`, `foundOnCount`), `total`, `truncated` |
 | `audit-tests` | `findings[]` (`file`, `line`, `rule`, `severity`, `message`, `fix`, `test`), `total`, `truncated`, `applied`, `verified` |
 | `bisect-failure` | `status` (`found`, `ambiguous`, `max-steps`, `not-failing`, `good-fails`), `firstBad` (`sha`, `subject`, `author`, `date`, `files`), `steps[]` (`commit`, `verdict`, `note`) |
 | `validate-selector` | `url`, `actions`, `valid`, `matches`, `locator` (a verified unique locator when exactly one element matches), `httpStatus` |
@@ -445,6 +446,43 @@ sizes count too. Example output:
 
 It ends with a Playwright test that asserts LCP and CLS stay within budget. These are lab
 numbers from one headless Chromium; field data (CrUX, RUM) can differ.
+
+## `check-links`
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `url` | string | Page to start from (required) |
+| `maxPages` | number | Same-site pages to read for links, 1–500 (default `50`). Links beyond that are still checked, and the result says how many pages were not read |
+| `timeoutMs` | number | Overall limit (default `45000`, because many MCP clients drop a call after 60 s). When it runs out, the result says how many links were not checked |
+
+Follows the links of a site from one page and requests each address once. `www.` and the bare
+domain count as the same site; links to other sites are checked but not followed.
+
+| Result | Meaning |
+| --- | --- |
+| Broken | Not found, a server error, an unknown website or an expired certificate |
+| Missing section | A `#section` link to a page whose HTML has no such `id` |
+| Goes somewhere else | A link within the site that redirects to another page. For other sites, only a deep link that now opens their home page |
+| Could not check | The site wants a login, refuses automated requests or did not answer. Not proof of a broken link |
+
+`ok` is `false` when a link is broken or a section is missing. Example output:
+
+```
+## 🔗 1 broken link, 1 missing section
+
+**Start:** https://example.com/  |  **Pages read:** 12  |  **Links checked:** 48
+
+### ❌ Broken (1)
+- `https://example.com/gone`: page not found (HTTP 404). On `https://example.com/`, `https://example.com/about`
+
+### 🔎 Missing section (1)
+- `https://example.com/about#team`. On `https://example.com/`
+```
+
+It sends plain GET and HEAD requests without cookies, so it sees what a signed-out visitor sees and
+needs no browser. Links that only JavaScript adds are not seen; the result names pages that look
+like that. It does not read `robots.txt`, and it opens every link it finds, so on a development
+server without a login avoid sites where opening an address changes data.
 
 ## `suggest-fix`
 

@@ -31,7 +31,7 @@ the user.
    `validate-selector`, `list-tests`, `generate-e2e-test`,
    `compare-visual-state`, `audit-accessibility`, `audit-performance`,
    `diagnose-flaky`, `analyze-history`, `audit-tests`, `bisect-failure`,
-   `save-login`, `check-test-change`, `check-mocks` and `quarantine` (your client
+   `save-login`, `check-test-change`, `check-mocks`, `check-links` and `quarantine` (your client
    may prefix them, e.g. `mcp__playwright-e2e__run-test`).
 2. If they are all missing, stop and tell the user the MCP server is not
    connected. Point them to `references/setup.md` for the one-line install for
@@ -170,6 +170,7 @@ Details for each are in `references/other-tasks.md`.
 | To lock a page's structure | `inspect-page` with `view: "aria"` |
 | An accessibility check | `audit-accessibility`; fix `critical` and `serious` first |
 | A speed check | `audit-performance`, `throttle: "mobile"` for a phone |
+| Broken links on a site | `check-links` with the home page as `url` |
 | A visual comparison | `compare-visual-state`; a new baseline needs the user's yes |
 | Tests to write or review | `references/writing-tests.md` |
 | CI on every pull request | the GitHub Action, `references/setup.md` |
