@@ -4,7 +4,7 @@
  * a tag whose tests failed or are still running. Tags and CI start at about
  * the same time, and the publish jobs used to finish first.
  *
- *   node scripts/wait-for-ci.mjs <sha | tags/v0.18.1>
+ *   node scripts/wait-for-ci.mjs <sha | refs/tags/v0.18.1>
  *
  * Needs GITHUB_REPOSITORY and GITHUB_TOKEN (checks: read). Exits 0 when every
  * required check passed; 1 when one failed, CI never ran, or time ran out.
@@ -99,7 +99,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const ref = process.argv[2];
   const { GITHUB_REPOSITORY: repo, GITHUB_TOKEN: token } = process.env;
   if (!ref || !repo || !token) {
-    console.error('usage: GITHUB_REPOSITORY=owner/repo GITHUB_TOKEN=… node scripts/wait-for-ci.mjs <sha | tags/vX.Y.Z>');
+    console.error('usage: GITHUB_REPOSITORY=owner/repo GITHUB_TOKEN=… node scripts/wait-for-ci.mjs <sha | refs/tags/vX.Y.Z>');
     process.exit(1);
   }
   const result = await waitForChecks({

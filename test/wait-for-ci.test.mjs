@@ -129,3 +129,9 @@ test('every publish workflow waits for the gate', () => {
     for (const job of jobs.filter((j) => !j.startsWith('  gate:'))) assert.match(job, /\n {4}needs: gate\n/, `${name}: ${job.split('\n')[0].trim()}`);
   }
 });
+
+test('a manual republish names the tag as refs/tags/…, which also works for annotated tags', () => {
+  for (const name of ['publish-docker', 'release']) {
+    assert.match(read(`.github/workflows/${name}.yml`), /REF: \$\{\{ inputs\.tag && format\('refs\/tags\/\{0\}', inputs\.tag\) \|\| github\.sha \}\}/, name);
+  }
+});
