@@ -218,6 +218,22 @@ rated good / needs improvement / poor (or against the budgets), what to fix
 render-blocking requests), transfer size by type, the heaviest requests and
 third-party weight, and a Playwright test asserting LCP and CLS budgets.
 
+## check-links
+
+Checks every link of a website from one page (0.18.0+), with plain requests:
+no browser, no login.
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `url` | string | Required; the page to start from |
+| `maxPages` | number | Same-site pages to read for links, 1 to 500 (default 50) |
+| `timeoutMs` | number | Overall limit, default 45000 |
+
+Returns broken links, `#sections` the target page does not have, links that
+open a different page, and links that could not be checked, each with the pages
+it is on. Do not report "could not check" links as broken. Links that only
+JavaScript adds are not seen; pages that look like that are named.
+
 ## suggest-fix
 
 | Argument | Type | Notes |

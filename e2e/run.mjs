@@ -45,6 +45,7 @@ const EXPECTED_TOOLS = [
   'audit-performance',
   'audit-tests',
   'bisect-failure',
+  'check-links',
   'check-mocks',
   'check-test-change',
   'compare-visual-state',
@@ -486,7 +487,7 @@ async function phaseHandshake(client, pkg) {
   const withSchema = tools.filter((tool) => tool.outputSchema?.type === 'object').map((tool) => tool.name).sort();
   check(
     'the chained tools declare output schemas',
-    JSON.stringify(withSchema) === JSON.stringify(['audit-accessibility', 'audit-performance', 'audit-tests', 'bisect-failure', 'check-mocks', 'check-test-change', 'diagnose-flaky', 'get-failure', 'get-run-status', 'list-tests', 'quarantine', 'run-test', 'save-login', 'suggest-fix', 'validate-selector']),
+    JSON.stringify(withSchema) === JSON.stringify(['audit-accessibility', 'audit-performance', 'audit-tests', 'bisect-failure', 'check-links', 'check-mocks', 'check-test-change', 'diagnose-flaky', 'get-failure', 'get-run-status', 'list-tests', 'quarantine', 'run-test', 'save-login', 'suggest-fix', 'validate-selector']),
     `got ${JSON.stringify(withSchema)}`,
   );
 }
@@ -588,6 +589,9 @@ async function phaseLivePage(client, origin) {
   const budget = await callTool(client, 'audit-performance', { url: `${origin}/cart`, throttle: 'mobile', budgets: { cls: 0.01, requests: 50 } }, 120_000);
   contains('audit-performance checks budgets', budget.text, 'performance budget exceeded (CLS)');
   contains('audit-performance emulates a phone', budget.text, 'mobile, slow 4G, 4x CPU slowdown');
+
+  const links = await callTool(client, 'check-links', { url: origin, maxPages: 5 }, 60_000);
+  check('check-links reads the site and reports', !links.isError && /\*\*Pages read:\*\* [1-5]\b/.test(links.text), links.text.slice(0, 600));
 
   const failedApi = await callTool(
     client,

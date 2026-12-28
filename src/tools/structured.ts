@@ -105,6 +105,21 @@ export const toolOutputSchema = z.object({
     )
     .optional(),
   url: z.string().optional(),
+  // check-links
+  pages: z.number().int().optional().describe('check-links: pages whose links were read'),
+  links: z
+    .array(
+      z.object({
+        url: z.string(),
+        problem: z.enum(['broken', 'missing-section', 'redirected', 'unchecked']),
+        reason: z.string(),
+        httpStatus: z.number().int().optional(),
+        finalUrl: z.string().optional(),
+        foundOn: z.array(z.string()),
+        foundOnCount: z.number().int(),
+      }),
+    )
+    .optional(),
   // audit-tests
   findings: z
     .array(
@@ -183,6 +198,7 @@ const TOOL_FIELDS: Readonly<Record<string, ReadonlyArray<keyof StructuredResult>
   'suggest-fix': ['fix', 'applied', 'verified', 'declined'],
   'audit-accessibility': ['url', 'actions', 'violations'],
   'audit-performance': ['url', 'actions', 'metrics'],
+  'check-links': ['url', 'pages', 'total', 'truncated', 'links'],
   'audit-tests': ['findings', 'total', 'truncated', 'applied', 'verified'],
   'bisect-failure': ['status', 'firstBad', 'steps'],
   'validate-selector': ['url', 'actions', 'valid', 'matches', 'locator', 'httpStatus'],
@@ -194,7 +210,7 @@ const TOOL_FIELDS: Readonly<Record<string, ReadonlyArray<keyof StructuredResult>
 
 /**
  * The output schema for one tool: the envelope plus only that tool's fields,
- * so tools/list does not repeat every tool's fields twenty times. Tools
+ * so tools/list does not repeat every tool's fields every time. Tools
  * with no fields of their own declare none (their results still carry the
  * envelope): each schema is context a client pays for on every request.
  */
