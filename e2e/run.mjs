@@ -264,6 +264,10 @@ done.ondragover = (e) => e.preventDefault();
 done.ondrop = (e) => { e.preventDefault(); done.append(document.getElementById('card')); document.querySelector('h2').textContent = 'Done (1)'; };</script>`);
         return;
       }
+      if (req.method === 'GET' && req.url === '/secret') {
+        html(`<h1>Sign in</h1><label>Password <input type="password"></label><iframe srcdoc="<label>PIN <input type='password'></label>"></iframe>`);
+        return;
+      }
       if (req.method === 'GET' && req.url === '/opener') {
         html('<h1>Shop</h1><button id="sso" onclick="window.open(\'/popup\', \'_blank\')">Sign in with SSO</button>');
         return;
@@ -719,6 +723,15 @@ async function phaseLivePage(client, origin) {
   contains('a dialog step after the click says where it goes', late2.text, 'it goes before the step that opens the dialog');
   check('two dialog steps in a row are refused', twice.isError && twice.text.includes('an earlier dialog step is still waiting'), twice.text.slice(0, 400));
 
+  // screenshot: a JPEG image block, the same picture whatever was typed as password.
+  const pictured = (password) => callTool(client, 'inspect-page', { url: `${origin}/secret`, screenshot: true, actions: [{ type: 'fill', locator: "getByLabel('Password')", value: password }, { type: 'fill', locator: "frameLocator('iframe').getByLabel('PIN')", value: password }] }, 60_000);
+  const [shotA, shotB] = await Promise.all([pictured('a'), pictured('much-longer-secret')]);
+  const [imageA, imageB] = [shotA, shotB].map((r) => r.result.content.find((block) => block.type === 'image'));
+  check('inspect-page returns the page as a JPEG image block', imageA?.mimeType === 'image/jpeg' && Buffer.from(imageA.data, 'base64').subarray(0, 2).toString('hex') === 'ffd8', shotA.text.slice(0, 500));
+  check('password fields are painted over, in iframes too', imageA !== undefined && imageA.data === imageB?.data, `${imageA?.data.length} vs ${imageB?.data.length}`);
+  const savedShot = /also saved as `([^`]+)`/.exec(shotA.text)?.[1];
+  check('the screenshot is kept in the project data folder', savedShot !== undefined && existsSync(path.join(fixtureRoot, savedShot)), shotA.text.slice(0, 500));
+
   // blockWrites: the POST is aborted before it reaches the server.
   fixtureState.orders = 0;
   const blocked = await callTool(client, 'inspect-page', { url: `${origin}/order`, blockWrites: true, actions: [{ type: 'click', locator: '#place' }, { type: 'wait', locator: "getByText('blocked')" }], view: 'locators' }, 60_000);
@@ -1119,6 +1132,14 @@ async function phaseHistoryAndHeal(client) {
   rmSync(healPath, { force: true });
 
   // A locator that now matches two elements: strict mode violation.
+  // A failure whose screenshot Playwright kept, returned as an image.
+  const shotSpec = path.join(fixtureRoot, 'tests', 'shot.spec.ts');
+  writeFileSync(shotSpec, "import { test, expect } from '@playwright/test';\ntest.use({ screenshot: 'only-on-failure' });\ntest('shows the page', async ({ page }) => {\n  await page.goto('/');\n  await expect(page.getByText('Not there')).toBeVisible({ timeout: 500 });\n});\n");
+  await callTool(client, 'run-test', { testFiles: ['tests/shot.spec.ts'], retryOnFailure: false }, 180_000);
+  const pictureOfFailure = await callTool(client, 'get-failure', { screenshot: true }, 60_000);
+  check('get-failure returns the failure screenshot as an image', pictureOfFailure.result.content.some((block) => block.type === 'image' && block.mimeType === 'image/png'), pictureOfFailure.text.slice(-900));
+  rmSync(shotSpec, { force: true });
+
   const strictPath = path.join(fixtureRoot, 'tests', 'strict.spec.ts');
   writeFileSync(
     strictPath,

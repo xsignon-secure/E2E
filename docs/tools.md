@@ -79,6 +79,12 @@ not marked read-only (0.18.1+), and a client may ask before it runs them.
 file chooser. Hidden files and folders (`.env`, `.git`, `.auth`), keys (`*.pem`, `id_rsa`) and saved
 logins are refused, so a page cannot talk the agent into sending them. Not available on the hosted endpoint.
 
+**See the page** (0.19.0+): `inspect-page` with `"screenshot": true` also returns the visible page as an image, after
+the steps. Password and one-time-code fields are painted black. The picture is left out, with a note, when it is
+over 1 MB, and a copy goes to `.playwright-e2e-mcp/screens/` (git-ignored, newest 20). `get-failure` takes
+`"screenshot": true` too and returns the one Playwright saved (`use: { screenshot: 'only-on-failure' }`). Off by
+default, because an image costs tokens.
+
 **Drag and drop** (0.19.0+): `{ "type": "drag", "locator": "getByText('Card')", "to": "getByTestId('done')" }`.
 
 **Browser dialogs** (`alert`, `confirm`, `prompt`; 0.19.0+): `{ "type": "dialog", "value": "accept" }`, `"dismiss"` or
@@ -172,6 +178,7 @@ in playwright.config.* so Playwright starts it automatically.
 | Argument | Type | Description |
 | --- | --- | --- |
 | `index` | number | 1-based failure index from the last run (default `1`) |
+| `screenshot` | boolean | Also return the screenshot Playwright saved for this failure, unmasked (default `false`, 0.19.0+) |
 | `projectRoot` | string | Only used when re-reading the stored report |
 
 Returns the message/code frame, expected vs actual, stack, failure kind with a
@@ -195,6 +202,7 @@ numbered next steps (re-run this single test by `file:line`, headed/debug mode,
 | `selector` | string | Inspect matches of this selector instead of the whole DOM |
 | `waitFor` | string | Wait for a selector (CSS or `text=…`) before inspecting |
 | `waitUntil` | `load` \| `domcontentloaded` \| `networkidle` | Navigation wait condition |
+| `screenshot` | boolean | Also return the visible page as an image, password fields masked (default `false`) |
 | `includeHtml` | boolean | Include the rendered HTML (capped) |
 | `maxHtmlChars` | number | HTML cap, default `20000` |
 | `timeoutMs` | number | Overall limit, default `45000` |

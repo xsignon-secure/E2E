@@ -1042,6 +1042,9 @@ export interface BrowserScriptConfig extends Omit<ResolvedPageState, never> {
   actionTimeout?: number;
   /** Screenshot target path (mode: 'screenshot'). */
   screenshotPath?: string;
+  /** inspect: also save a JPEG of the viewport here, under maxShotBytes. */
+  viewportShotPath?: string;
+  maxShotBytes?: number;
   /** Capture the full scrollable page (mode: 'screenshot'). */
   fullPage?: boolean;
   /** a11y: path of axe.min.js, the axe tags to run, and nodes kept per rule. */
@@ -1139,6 +1142,8 @@ export interface BrowserScriptData {
   consoleMessages?: import('../types/index.js').ConsoleMessageInfo[];
   /** Page actions that completed before inspection. */
   actionsDone?: string[];
+  /** inspect: whether the viewport screenshot was saved, or why not. */
+  viewportShot?: { saved: boolean; note?: string };
   /** Dialogs nobody answered, and dialog steps nothing used. */
   stepWarnings?: string[];
   /** Indexes of upload steps that went through a file chooser, not a file input. */

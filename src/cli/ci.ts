@@ -116,7 +116,7 @@ export function parseCiArgs(argv: string[]): CiOptions {
 }
 
 function text(response: ToolResponse): string {
-  return response.content.map((block) => block.text).join('\n');
+  return response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
 }
 
 function structured(response: ToolResponse): StructuredResult | undefined {

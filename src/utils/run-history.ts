@@ -117,6 +117,18 @@ export function toHistoryEntry(
   };
 }
 
+/** Create the project's .playwright-e2e-mcp folder, with a .gitignore that keeps it out of git. */
+export async function ensureDataDir(root: string): Promise<void> {
+  const dir = joinProjectPath(root, HISTORY_DIR);
+  await mkdir(toNativePath(dir), { recursive: true });
+  // The folder could be a symlink planted in the project; keep writes inside.
+  await assertRealPathInside(dir, root);
+  const ignore = joinProjectPath(dir, '.gitignore');
+  if (!(await lstat(toNativePath(ignore)).catch(() => null))) {
+    await writeFileInsideRoot(ignore, '# Local run history written by playwright-e2e-mcp\n*\n', root);
+  }
+}
+
 /** Append a run to the project's history (no-op when disabled or nothing ran). */
 export async function recordRun(
   root: string,
@@ -128,14 +140,7 @@ export async function recordRun(
   if (!result.outcomes || result.outcomes.length === 0) return false;
   // A run done here tested the working tree; an imported one says which commit it tested.
   const gitInfo = options.git ?? (await localGitInfo(root).catch(() => undefined));
-  const dir = joinProjectPath(root, HISTORY_DIR);
-  await mkdir(toNativePath(dir), { recursive: true });
-  // The folder could be a symlink planted in the project; keep writes inside.
-  await assertRealPathInside(dir, root);
-  const ignore = joinProjectPath(dir, '.gitignore');
-  if (!(await lstat(toNativePath(ignore)).catch(() => null))) {
-    await writeFileInsideRoot(ignore, '# Local run history written by playwright-e2e-mcp\n*\n', root);
-  }
+  await ensureDataDir(root);
   const file = historyPath(root);
   const info = await lstat(toNativePath(file)).catch(() => null);
   if (info?.isSymbolicLink()) {

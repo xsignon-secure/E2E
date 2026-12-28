@@ -35,6 +35,7 @@ their `index` numbers stay the ones `get-failure` takes.
 | Argument | Type | Notes |
 | --- | --- | --- |
 | `index` | number | 1-based failure index from the last run (default 1) |
+| `screenshot` | boolean | Also return the screenshot Playwright saved for this failure (0.19.0+) |
 
 Returns the message and code frame, expected vs actual, stack, failure kind and
 diagnosis, console output, the DOM snapshot at failure with the failed action and
@@ -68,6 +69,7 @@ becomes the last run for `get-failure`, `suggest-fix` and `diagnose-flaky`.
 | `selector` | string | Inspect only matches of this CSS selector |
 | `waitFor` | string | Wait for a selector (CSS or `text=...`) first |
 | `waitUntil` | `load` \| `domcontentloaded` \| `networkidle` | Navigation wait |
+| `screenshot` | boolean | Also return a picture of the visible page, for layout or visual questions; costs image tokens (0.19.0+) |
 | `includeHtml` | boolean | Include rendered HTML (capped by `maxHtmlChars`, default 20000) |
 | `timeoutMs` | number | Default 45000 |
 | `view` | `elements` \| `locators` \| `aria` | `locators` (default): compact map of interactive elements with verified locators, repeated blocks shown once; `elements`: full DOM inventory; `aria` (0.5.0+): accessibility snapshot of the page or of `selector`, with a `toMatchAriaSnapshot` assertion |

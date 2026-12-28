@@ -579,6 +579,25 @@ async function uploadFiles(page, loc, files, timeout) {
   return true;
 }
 
+// What the page looks like, for the model. Password fields and one-time codes
+// are painted over in every frame. A failure here never fails the call.
+async function viewportShot(page) {
+  const fs = require('node:fs');
+  const secret = 'input[type=password], input[autocomplete*=password], input[autocomplete=one-time-code]';
+  const mask = page.frames().map((frame) => frame.locator(secret));
+  try {
+    for (const quality of [70, 40]) {
+      const bytes = await page.screenshot({ type: 'jpeg', quality: quality, scale: 'css', mask: mask, maskColor: '#000000', timeout: 10000 });
+      if (bytes.length > cfg.maxShotBytes) continue;
+      fs.writeFileSync(cfg.viewportShotPath, bytes, { mode: 0o600 });
+      return { saved: true };
+    }
+    return { saved: false, note: 'the image is over ' + cfg.maxShotBytes / 1000000 + ' MB; pass a smaller viewport' };
+  } catch (err) {
+    return { saved: false, note: String(err && err.message ? err.message : err).split('\n')[0].slice(0, 200) };
+  }
+}
+
 async function runActions(page, actions, timeout) {
   const done = [];
   let current = page;
@@ -1358,6 +1377,7 @@ let serverPlaywrightVersion = '';
         return h && h.framework ? { framework: h.framework, ssr: h.ssr, state: h.state, firstControlMs: h.firstControlMs, hydratedMs: h.hydratedMs, islands: h.islands } : undefined;
       }).catch(() => undefined);
     }
+    if (cfg.viewportShotPath) data.viewportShot = await viewportShot(page);
     data.consoleMessages = consoleMessages;
     data.actionsDone = actionsDone;
     if (stepNotes.warnings.length) data.stepWarnings = stepNotes.warnings;

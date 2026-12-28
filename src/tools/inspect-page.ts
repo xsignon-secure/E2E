@@ -9,8 +9,12 @@
  * behind a login can be inspected.
  */
 
+import { readFile, rm } from 'node:fs/promises';
 import { z } from 'zod';
-import type { ElementInfo, ToolContext, ToolResponse } from '../types/index.js';
+import { imageBlock, MAX_IMAGE_BYTES, saveScreen } from '../utils/image-content.js';
+import { tempFilePath } from '../utils/path-utils.js';
+import { serverlessChromiumEnabled } from '../utils/serverless-chromium.js';
+import type { ElementInfo, ImageBlock, ToolContext, ToolResponse } from '../types/index.js';
 import {
   assertHttpUrl,
   bestLocator,
@@ -33,6 +37,7 @@ import {
   stepsData,
   toolText,
 } from './shared.js';
+import type { BrowserScriptData } from './shared.js';
 import { renderLocatorMap } from '../utils/locator-map.js';
 import { assertUrlAllowed } from '../utils/url-policy.js';
 
@@ -59,6 +64,7 @@ const inspectPageInput = z.object({
     .enum(['load', 'domcontentloaded', 'networkidle'])
     .optional()
     .describe('Navigation wait condition (default domcontentloaded)'),
+  screenshot: z.boolean().optional().describe('Also return a picture of the visible page as an image, password fields masked (default false)'),
   includeHtml: z.boolean().optional().describe('Include the rendered HTML (truncated)'),
   maxHtmlChars: z.number().int().min(1_000).max(200_000).optional().describe('HTML cap when includeHtml is set (default 20000)'),
   timeoutMs: z
@@ -118,6 +124,19 @@ function renderElement(element: ElementInfo, position: number): string {
   return lines.join('\n');
 }
 
+/** The captured viewport as an image block, with a copy on disk where the project is ours to write to. */
+async function pageScreenshot(
+  bytes: Buffer | undefined,
+  taken: BrowserScriptData['viewportShot'],
+  root: string,
+  ctx: ToolContext,
+): Promise<{ line: string; block?: ImageBlock }> {
+  const block = bytes && imageBlock(bytes, 'image/jpeg');
+  if (!block) return { line: `**Screenshot:** left out: ${taken?.note ?? 'the file could not be read'}` };
+  const saved = ctx.restricted || serverlessChromiumEnabled() ? undefined : await saveScreen(root, bytes).catch(() => undefined);
+  return { line: `**Screenshot:** attached${saved ? `, also saved as \`${saved}\`` : ''}`, block };
+}
+
 export const inspectPageTool = {
   name: 'inspect-page',
   description:
@@ -132,6 +151,7 @@ export const inspectPageTool = {
       const timeoutMs = args.timeoutMs ?? 45_000;
       const view = args.view === 'aria' ? 'aria' : args.selector ? 'elements' : (args.view ?? 'locators');
 
+      const shotPath = args.screenshot ? tempFilePath('pw-mcp-screen', '.jpg') : undefined;
       const outcome = await runBrowserScript(
         {
           ...state,
@@ -139,6 +159,7 @@ export const inspectPageTool = {
           projectRoot: root,
           url,
           view,
+          ...(shotPath ? { viewportShotPath: shotPath, maxShotBytes: MAX_IMAGE_BYTES } : {}),
           selector: args.selector,
           waitFor: args.waitFor,
           waitUntil: args.waitUntil,
@@ -150,6 +171,9 @@ export const inspectPageTool = {
         },
         { timeoutMs, signal: ctx.signal },
       );
+      // Read and removed first, so no return below leaves it in the temp folder.
+      const shotBytes = shotPath ? await readFile(shotPath).catch(() => undefined) : undefined;
+      if (shotPath) await rm(shotPath, { force: true });
 
       if (!outcome.ok) {
         const done = stepsBeforeFailure(args.actions?.length, outcome.actionsDone);
@@ -187,6 +211,13 @@ export const inspectPageTool = {
       lines.push(...describeTabs(data.tabs));
       lines.push(...describeBlockedWrites(data.blockedWrites));
       lines.push(...describeBlockedResources(data.blockedResources));
+      const shot = shotPath ? await pageScreenshot(shotBytes, data.viewportShot, root, ctx) : undefined;
+      if (shot) lines.push(shot.line);
+      const respond = (): ToolResponse => {
+        const response = toolText(lines.join('\n'), pageData);
+        if (shot?.block) response.content.push(shot.block);
+        return response;
+      };
       lines.push('');
       if (data.httpStatus !== undefined && data.httpStatus >= 400) {
         lines.push(`> ⚠️ The page answered **HTTP ${data.httpStatus}**, so this is its error page.`, '');
@@ -197,7 +228,7 @@ export const inspectPageTool = {
       if (view === 'aria') {
         if (data.ariaSnapshot === undefined) {
           lines.push(`_\`${args.selector}\` matched no element._`);
-          return toolText(lines.join('\n'), pageData);
+          return respond();
         }
         lines.push(
           `### Accessibility snapshot${args.selector ? ` of \`${args.selector}\`${data.matchCount > 1 ? ` (first of ${data.matchCount})` : ''}` : ''}${data.ariaTruncated ? ' (truncated)' : ''}`,
@@ -218,7 +249,7 @@ export const inspectPageTool = {
         } else {
           lines.push('> The snapshot was cut. Pass a narrower `selector` to get a complete one with an assertion.');
         }
-        return toolText(lines.join('\n'), pageData);
+        return respond();
       }
 
       const heading = args.selector
@@ -268,6 +299,6 @@ export const inspectPageTool = {
           `> \`${args.selector}\` matches ${data.matchCount} elements. If you need exactly one, use the first unique selector above.`,
         );
       }
-      return toolText(lines.join('\n'), pageData);
+      return respond();
     }),
 };
