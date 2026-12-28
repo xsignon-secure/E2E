@@ -58,7 +58,7 @@ out; results still carry the same fields.
 | --- | --- | --- |
 | `storageState` | string | Path inside the project to a Playwright storageState JSON (cookies + localStorage), e.g. `playwright/.auth/user.json` from your setup project. Defaults to `PW_MCP_STORAGE_STATE` |
 | `headers` | object | Extra HTTP headers for every request, e.g. `{ "Authorization": "Bearer …" }` |
-| `actions` | array | Up to 20 steps run in order after load: `{ "type": "click" \| "dblclick" \| "hover" \| "fill" \| "press" \| "check" \| "uncheck" \| "select" \| "wait" \| "goto" \| "upload", "locator"?, "value"?, "url"?, "ms"?, "files"? }`. Locators use Playwright syntax, e.g. `getByRole('button', { name: 'Open settings' })`; reach into an iframe with `frameLocator('#checkout').getByLabel('Card number')` or `locator('#checkout').contentFrame()…`. Each call opens a fresh browser, so a login belongs in the same `actions` list (or use `storageState`); end with a `wait` on something the target state shows. A popup or new tab (an OAuth or payment window) is reached with `{ "type": "switchTab", "value"?: "last" \| "first" \| "2" \| "accounts.google" }`: the newest tab by default, a 1-based number, or text in the tab's URL or title; later steps and the inspection run there, and the result lists every open tab |
+| `actions` | array | Up to 20 steps run in order after load: `{ "type": "click" \| "dblclick" \| "hover" \| "fill" \| "press" \| "check" \| "uncheck" \| "select" \| "wait" \| "goto" \| "upload" \| "drag" \| "dialog", "locator"?, "value"?, "url"?, "ms"?, "files"?, "to"? }`. Locators use Playwright syntax, e.g. `getByRole('button', { name: 'Open settings' })`; reach into an iframe with `frameLocator('#checkout').getByLabel('Card number')` or `locator('#checkout').contentFrame()…`. Each call opens a fresh browser, so a login belongs in the same `actions` list (or use `storageState`); end with a `wait` on something the target state shows. A popup or new tab (an OAuth or payment window) is reached with `{ "type": "switchTab", "value"?: "last" \| "first" \| "2" \| "accounts.google" }`: the newest tab by default, a 1-based number, or text in the tab's URL or title; later steps and the inspection run there, and the result lists every open tab |
 | `actionTimeoutMs` | number | How long each action waits for its element to be visible, enabled and uncovered (default `10000`, max `120000`). Keep `timeoutMs` above the total |
 | `routes` | array | Up to 20 network mocks applied before the page loads, first match wins: `{ "url": "**/api/cart", "method"?, "status"?, "json"? \| "body"?, "contentType"?, "headers"?, "abort"?, "delayMs"? }`. `json`, `body` or `status` fulfils the request, `abort: true` fails it, and `delayMs` alone slows the real request |
 | `viewport` | object | `{ "width": 390, "height": 844 }` (default 1280×720) |
@@ -78,6 +78,12 @@ not marked read-only (0.18.1+), and a client may ask before it runs them.
 1 to 10 files inside the project, 10 MB each. The locator is a file input, or a button that opens a
 file chooser. Hidden files and folders (`.env`, `.git`, `.auth`), keys (`*.pem`, `id_rsa`) and saved
 logins are refused, so a page cannot talk the agent into sending them. Not available on the hosted endpoint.
+
+**Drag and drop** (0.19.0+): `{ "type": "drag", "locator": "getByText('Card')", "to": "getByTestId('done')" }`.
+
+**Browser dialogs** (`alert`, `confirm`, `prompt`; 0.19.0+): `{ "type": "dialog", "value": "accept" }`, `"dismiss"` or
+`"accept:Ann"` to type into a prompt. It answers the next dialog, so put it **before** the step that
+opens one; each dialog needs its own step. A dialog without one is dismissed and the result says so.
 
 Mocks make states that are hard to reach easy to inspect, audit or measure: the error
 banner after a 500, the empty list, the spinner of a slow API, the page without a

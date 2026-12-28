@@ -141,7 +141,7 @@ export function renderAudit(
   }
   lines.push(`**URL:** ${url}${options.selector ? `  |  **Scope:** \`${options.selector}\`` : ''}  |  **Rules:** ${standard}`);
   if (options.stateLine) lines.push(`**Page state:** ${options.stateLine}`);
-  lines.push(...describeSteps(options.steps, data.actionsDone));
+  lines.push(...describeSteps(options.steps, data.actionsDone, data.stepWarnings));
   if (options.routeLines?.length) lines.push('**Network mocks:**', ...options.routeLines);
   lines.push(`**Checked:** ${scan.passes} rules passed · ${scan.incomplete} need manual review${hidden ? ` · ${hidden} below ${options.minImpact} hidden` : ''}`, '');
 

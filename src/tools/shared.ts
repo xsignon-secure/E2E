@@ -88,11 +88,12 @@ export function stepsData(asked: number | undefined, done: string[] | undefined)
   return asked ? { actions: { passed: done?.length ?? 0, total: asked } } : {};
 }
 
-/** One Markdown line confirming the page steps that ran. */
-export function describeSteps(asked: number | undefined, done: string[] | undefined): string[] {
-  if (!asked) return [];
+/** Markdown lines confirming the page steps that ran, and what went unanswered on the way. */
+export function describeSteps(asked: number | undefined, done: string[] | undefined, warnings: string[] = []): string[] {
+  const notes = warnings.map((warning) => `> ⚠️ ${warning}`);
+  if (!asked) return notes;
   const passed = done?.length ?? 0;
-  return [`**Steps:** ${passed} of ${asked} passed${passed ? `: ${done!.join('; ')}` : ''}`];
+  return [`**Steps:** ${passed} of ${asked} passed${passed ? `: ${done!.join('; ')}` : ''}`, ...notes];
 }
 
 /** The same for a call that failed, appended to its error message. */
@@ -433,12 +434,13 @@ export function failureHint(kind: FailureKind): string {
 
 const MAX_MOCK_BODY = 200_000;
 
-const ACTION_TYPES = ['goto', 'click', 'dblclick', 'hover', 'fill', 'press', 'check', 'uncheck', 'select', 'wait', 'switchTab', 'upload'] as const;
+const ACTION_TYPES = ['goto', 'click', 'dblclick', 'hover', 'fill', 'press', 'check', 'uncheck', 'select', 'wait', 'switchTab', 'upload', 'drag', 'dialog'] as const;
 
 export const pageActionSchema = z.object({
   type: z.enum(ACTION_TYPES),
   locator: z.string().optional().describe("Locator or selector, e.g. getByRole('button', { name: 'Next' })"),
-  value: z.string().optional().describe("fill text, press key, select option; switchTab: 'last' (default), 'first', a 1-based number, or text in the tab's URL or title"),
+  value: z.string().optional().describe("fill text, press key, select option; switchTab: 'last' (default), 'first', a 1-based number, or text in the tab's URL or title; dialog: 'accept', 'dismiss' or 'accept:<prompt text>', placed before the step that opens it"),
+  to: z.string().optional().describe('drag: locator to drop on'),
   url: z.string().optional().describe('goto target (may be relative)'),
   ms: z.number().int().min(0).max(10_000).optional().describe('wait without locator'),
   files: z.array(z.string()).max(10).optional().describe('upload: project files for a file input, or a button that opens a file chooser'),
@@ -592,7 +594,7 @@ export interface ResolvedPageState {
   actionTimeout?: number;
   storageState?: string;
   headers?: Record<string, string>;
-  actions?: Array<{ type: string; label: string; locator?: LocatorCall[]; value?: string; url?: string; ms?: number; files?: string[]; fileLabels?: string[]; viaChooser?: boolean }>;
+  actions?: Array<{ type: string; label: string; locator?: LocatorCall[]; value?: string; url?: string; ms?: number; files?: string[]; fileLabels?: string[]; viaChooser?: boolean; to?: LocatorCall[] }>;
   routes?: ResolvedRouteMock[];
   viewport?: { width: number; height: number };
   /** Abort write requests (POST/PUT/PATCH/DELETE) that no mock or HAR answers. */
@@ -775,7 +777,7 @@ export function resolveRouteMocks(routes: NonNullable<PageStateInput['routes']>)
   });
 }
 
-const NEEDS_LOCATOR = new Set(['click', 'dblclick', 'hover', 'fill', 'check', 'uncheck', 'select', 'upload']);
+const NEEDS_LOCATOR = new Set(['click', 'dblclick', 'hover', 'fill', 'check', 'uncheck', 'select', 'upload', 'drag']);
 
 /**
  * Validate page-state inputs: the storageState file must sit inside the
@@ -911,7 +913,23 @@ export async function resolvePageState(
         out.actions.push({ type: 'switchTab', label: `switchTab ${want}`, value: want });
         continue;
       }
+      if (action.type === 'dialog') {
+        const answer = action.value?.trim() ?? '';
+        if (!/^(accept|dismiss)$|^accept:/.test(answer)) {
+          throw new PlaywrightMcpError(`${step}: value must be accept, dismiss or accept:<prompt text>`, 'INVALID_INPUT', {
+            hint: 'Put the dialog step before the step that opens the dialog.',
+          });
+        }
+        out.actions.push({ type: 'dialog', label: `dialog ${answer.startsWith('accept:') ? 'accept with text' : answer}`, value: answer });
+        continue;
+      }
       const locator = action.locator ? parseLocator(action.locator) : undefined;
+      if (action.type === 'drag') {
+        if (!action.to) throw new PlaywrightMcpError(`${step} needs "to", the locator to drop on`, 'INVALID_INPUT');
+        const to = parseLocator(action.to);
+        out.actions.push({ type: 'drag', label: `drag ${formatLocator(locator!)} to ${formatLocator(to)}`, locator, to });
+        continue;
+      }
       if (action.type === 'upload') {
         if (ctx.restricted || serverlessChromiumEnabled()) {
           throw new PlaywrightMcpError('upload steps are not available on this server', 'INVALID_PATH', {
@@ -1121,6 +1139,8 @@ export interface BrowserScriptData {
   consoleMessages?: import('../types/index.js').ConsoleMessageInfo[];
   /** Page actions that completed before inspection. */
   actionsDone?: string[];
+  /** Dialogs nobody answered, and dialog steps nothing used. */
+  stepWarnings?: string[];
   /** Indexes of upload steps that went through a file chooser, not a file input. */
   choosers?: number[];
   /** blockWrites: the write requests that were aborted (first 20) and how many in all. */

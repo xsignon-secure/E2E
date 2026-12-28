@@ -23,6 +23,7 @@ import {
   resolveProjectRoot,
   runBrowserScript,
   toolError,
+  describeSteps,
   toolText,
   confirmBeforeWrite,
   declinedResult,
@@ -199,6 +200,7 @@ export const compareVisualStateTool = {
           );
         }
 
+        const stepLines = describeSteps(undefined, undefined, outcome.data?.stepWarnings);
         const shot = await readFile(shotPath);
         const current = decodeScreenshot(shot);
 
@@ -250,6 +252,7 @@ export const compareVisualStateTool = {
               `**Size:** ${current.width}×${current.height}${args.selector ? ` (element: \`${args.selector}\`)` : ''}`,
               `**Saved:** \`${relativeToRoot(root, baselinePath)}\``,
               ...(masks && masks.length > 0 ? [`**Masked:** ${masks.map((m) => `\`${m}\``).join(', ')} (reused by later compares)`] : []),
+              ...stepLines,
               '',
               hasBaseline && args.action === 'baseline'
                 ? '_Future `compare` calls will diff against this new baseline._'
@@ -263,6 +266,7 @@ export const compareVisualStateTool = {
         const baseline = decodeScreenshot(baselinePng);
         const baselineMeta = savedMeta;
         const maskLines = [
+          ...stepLines,
           ...(masks && masks.length > 0 ? [`**Masked:** ${masks.map((m) => `\`${m}\``).join(', ')}`] : []),
           ...(maskChanged ? ['> ⚠️ These masks differ from the ones saved with the baseline, so masked areas may show as changes. Re-take the baseline with `action: "baseline"` and the same `mask`.'] : []),
         ];

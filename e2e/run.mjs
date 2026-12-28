@@ -254,6 +254,16 @@ async function startFixtureServer() {
 document.getElementById('attach').onclick = () => document.getElementById('hidden').click();</script>`);
         return;
       }
+      if (req.method === 'GET' && req.url === '/board') {
+        // Drag and drop, a confirm and a prompt.
+        html(`<h1>Board</h1><div id="card" draggable="true" style="width:80px;height:30px">Card</div><div id="done" data-testid="done" style="width:200px;height:80px;margin-top:40px"><h2>Done</h2></div>
+<button onclick="document.getElementById('out').textContent = confirm('Delete the card?') ? 'deleted' : 'kept'">Delete</button>
+<button onclick="document.getElementById('out').textContent = 'renamed to ' + prompt('New name?')">Rename</button><p id="out"></p>
+<script>const done = document.getElementById('done');
+done.ondragover = (e) => e.preventDefault();
+done.ondrop = (e) => { e.preventDefault(); done.append(document.getElementById('card')); document.querySelector('h2').textContent = 'Done (1)'; };</script>`);
+        return;
+      }
       if (req.method === 'GET' && req.url === '/opener') {
         html('<h1>Shop</h1><button id="sso" onclick="window.open(\'/popup\', \'_blank\')">Sign in with SSO</button>');
         return;
@@ -690,6 +700,24 @@ async function phaseLivePage(client, origin) {
   contains('a walked upload is written as a file chooser and passes', uploadWalk.text, "page.waitForEvent('filechooser')");
   contains('the upload spec passes its first run', uploadWalk.text, '✅ Verified');
   rmSync(path.join(fixtureRoot, 'tests', 'generated', 'apply.spec.ts'), { force: true });
+
+  // Drag and drop, and dialogs answered by the step before the click.
+  const board = (actions) => callTool(client, 'inspect-page', { url: `${origin}/board`, actions, view: 'aria' }, 60_000);
+  const press = (name) => ({ type: 'click', locator: `getByRole('button', { name: '${name}' })` });
+  const [dragged, confirmed, renamed, unanswered, late2, twice] = await Promise.all([
+    board([{ type: 'drag', locator: "getByText('Card')", to: "getByTestId('done')" }]),
+    board([{ type: 'dialog', value: 'accept' }, press('Delete')]),
+    board([{ type: 'dialog', value: 'accept:Ann' }, press('Rename')]),
+    board([press('Delete')]),
+    board([press('Delete'), { type: 'dialog', value: 'accept' }]),
+    board([{ type: 'dialog', value: 'accept' }, { type: 'dialog', value: 'accept' }]),
+  ]);
+  contains('drag moves the card to the other column', dragged.text, 'Done (1)');
+  check('a dialog step accepts the confirm', confirmed.text.includes('deleted') && !confirmed.text.includes('⚠️ '), confirmed.text.slice(0, 500));
+  contains('a dialog step answers the prompt', renamed.text, 'renamed to Ann');
+  check('an unanswered dialog is dismissed and reported', unanswered.text.includes('kept') && unanswered.text.includes('A dialog ("Delete the card?") was dismissed; put a dialog step before'), unanswered.text.slice(0, 500));
+  contains('a dialog step after the click says where it goes', late2.text, 'it goes before the step that opens the dialog');
+  check('two dialog steps in a row are refused', twice.isError && twice.text.includes('an earlier dialog step is still waiting'), twice.text.slice(0, 400));
 
   // blockWrites: the POST is aborted before it reaches the server.
   fixtureState.orders = 0;

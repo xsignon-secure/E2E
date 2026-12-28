@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import os from 'node:os';
 import path from 'node:path';
 import { pythonStepCode, stepCode } from '../dist/tools/generate-e2e-test.js';
-import { createToolStore, resolvePageState } from '../dist/tools/shared.js';
+import { createToolStore, describeSteps, resolvePageState } from '../dist/tools/shared.js';
 import { logger } from '../dist/utils/logger.js';
 import { MAX_UPLOAD_BYTES, resolveUploadFiles } from '../dist/utils/upload-files.js';
 
@@ -83,4 +83,35 @@ test('an upload that went through a file chooser is written as one', async () =>
     pythonStepCode(viaChooser),
     'with page.expect_file_chooser() as chooser:\n        page.get_by_text("Attach").click()\n    chooser.value.set_files(["fixtures/cv.pdf"])',
   );
+});
+
+test('drag needs both ends and is written into specs', async () => {
+  const [drag] = await resolve([{ type: 'drag', locator: "getByText('Card')", to: "getByTestId('done')" }]);
+  assert.equal(drag.label, "drag getByText('Card') to getByTestId('done')");
+  assert.equal(stepCode(drag), "await page.getByText('Card').dragTo(page.getByTestId('done'));");
+  assert.equal(pythonStepCode(drag), 'page.get_by_text("Card").drag_to(page.get_by_test_id("done"))');
+  await assert.rejects(resolve([{ type: 'drag', locator: "getByText('Card')" }]), /needs "to"/);
+  await assert.rejects(resolve([{ type: 'drag', to: "getByText('Card')" }]), /needs a locator/);
+});
+
+test('dialog answers are checked and written into specs', async () => {
+  const dialog = async (value) => (await resolve([{ type: 'dialog', value }]))[0];
+  assert.equal(stepCode(await dialog('accept')), "page.once('dialog', (dialog) => dialog.accept());");
+  assert.equal(stepCode(await dialog('accept:Ann')), "page.once('dialog', (dialog) => dialog.accept('Ann'));");
+  assert.equal(stepCode(await dialog('dismiss')), "page.once('dialog', (dialog) => dialog.dismiss());");
+  assert.equal(pythonStepCode(await dialog('dismiss')), 'page.once("dialog", lambda dialog: dialog.dismiss())');
+  assert.equal(pythonStepCode(await dialog('accept:Ann')), 'page.once("dialog", lambda dialog: dialog.accept("Ann"))');
+  assert.equal((await dialog('accept:s3cret')).label, 'dialog accept with text', 'the prompt text is not echoed');
+  for (const value of ['maybe', undefined, 'accepted']) {
+    await assert.rejects(resolve([{ type: 'dialog', value }]), /accept, dismiss or accept:/);
+  }
+});
+
+test('step warnings are shown under the step count', () => {
+  assert.deepEqual(describeSteps(1, ['step 1 (click)'], ['dialog step: no dialog opened']), [
+    '**Steps:** 1 of 1 passed: step 1 (click)',
+    '> ⚠️ dialog step: no dialog opened',
+  ]);
+  assert.deepEqual(describeSteps(undefined, undefined, ['A dialog ("Hi") was dismissed']), ['> ⚠️ A dialog ("Hi") was dismissed']);
+  assert.deepEqual(describeSteps(undefined, undefined), []);
 });

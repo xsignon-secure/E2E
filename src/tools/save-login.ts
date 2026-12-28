@@ -25,6 +25,7 @@ import {
   pageActionSchema,
   resolvePageState,
   resolveProjectRoot,
+  describeSteps,
   runBrowserScript,
   toolError,
   toolText,
@@ -286,6 +287,7 @@ export const saveLoginTool = {
           : 'Logged in. No check was given, so the session was saved without one; add `verify` so expired sessions are caught next time.',
         '',
         ...scanLines(scan),
+        ...describeSteps(undefined, undefined, outcome.data?.stepWarnings),
       );
       if (scan.cookies === 0 && scan.origins === 0) {
         lines.push('', '> ⚠️ The session is empty: no cookies or local storage were set. The login may not have finished; end the steps with a `wait` on the signed-in page.');

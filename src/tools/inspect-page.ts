@@ -182,7 +182,7 @@ export const inspectPageTool = {
       if (stateLine) lines.push(`**Page state:** ${stateLine}`);
       const mocks = describeRouteHits(state, data.routeHits);
       if (mocks.length > 0) lines.push('**Network mocks:**', ...mocks);
-      lines.push(...describeSteps(args.actions?.length, data.actionsDone));
+      lines.push(...describeSteps(args.actions?.length, data.actionsDone, data.stepWarnings));
       lines.push(...describeHydration(data.hydration));
       lines.push(...describeTabs(data.tabs));
       lines.push(...describeBlockedWrites(data.blockedWrites));

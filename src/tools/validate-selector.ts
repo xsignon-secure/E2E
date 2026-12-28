@@ -145,7 +145,7 @@ export const validateSelectorTool = {
       const stateLine = describePageState(state, root);
       const status = statusLine(data.httpStatus);
       const httpStatus = { ...stepsData(args.actions?.length, data.actionsDone), ...(data.httpStatus !== undefined ? { httpStatus: data.httpStatus } : {}) };
-      const steps = describeSteps(args.actions?.length, data.actionsDone);
+      const steps = describeSteps(args.actions?.length, data.actionsDone, data.stepWarnings);
       if (data.matchCount === 0) {
         lines.push(`## ✅ VALID — 0 matches`, '', `\`${selector}\` is a valid ${kind} but matched nothing on ${url}.`, '');
         if (status) lines.push(status, '');

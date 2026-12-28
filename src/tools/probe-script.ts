@@ -531,7 +531,37 @@ async function listTabs(context, active) {
 }
 
 // What the steps found out on the way, for the result.
-const stepNotes = { choosers: [] };
+const stepNotes = { choosers: [], warnings: [] };
+
+// The answer a dialog step armed for the next dialog, and how many dialogs
+// were dismissed because none was.
+const dialogs = { armed: null, unanswered: 0, stepsRunning: false };
+
+function watchDialogs(context) {
+  context.on('dialog', (dialog) => {
+    // Leaving the page is what a navigation step asked for.
+    if (dialog.type() === 'beforeunload') return void dialog.accept().catch(() => undefined);
+    const answer = dialogs.armed;
+    dialogs.armed = null;
+    if (answer !== null) {
+      const done = answer === 'dismiss' ? dialog.dismiss() : answer === 'accept' ? dialog.accept() : dialog.accept(answer.slice('accept:'.length));
+      return void done.catch(() => undefined);
+    }
+    dialogs.unanswered += 1;
+    if (dialogs.unanswered <= 5) {
+      stepNotes.warnings.push('A dialog ("' + String(dialog.message()).replace(/\s+/g, ' ').slice(0, 200) + '") ' + (dialogs.stepsRunning
+        ? 'was dismissed; put a dialog step before the step that opens it'
+        : 'opened while the page loaded and was dismissed'));
+    }
+    dialog.dismiss().catch(() => undefined);
+  });
+}
+
+// A dialog can open a moment after the click that causes it.
+async function checkDialogUsed(page) {
+  for (let i = 0; i < 10 && dialogs.armed !== null; i += 1) await page.waitForTimeout(50);
+  if (dialogs.armed !== null) stepNotes.warnings.push('dialog step: no dialog opened after it; it goes before the step that opens the dialog');
+}
 
 // A file input (or its label) takes the files directly; anything else is
 // clicked, and the file chooser it opens gets them.
@@ -552,6 +582,7 @@ async function uploadFiles(page, loc, files, timeout) {
 async function runActions(page, actions, timeout) {
   const done = [];
   let current = page;
+  dialogs.stepsRunning = true;
   for (let i = 0; i < actions.length; i += 1) {
     const a = actions[i];
     const label = 'step ' + (i + 1) + ' (' + (a.label || a.type) + ')';
@@ -574,6 +605,11 @@ async function runActions(page, actions, timeout) {
         case 'check': await loc.check({ timeout: timeout }); break;
         case 'uncheck': await loc.uncheck({ timeout: timeout }); break;
         case 'select': await loc.selectOption(a.value, { timeout: timeout }); break;
+        case 'drag': await loc.dragTo(resolveChain(current, a.to), { timeout: timeout }); break;
+        case 'dialog':
+          if (dialogs.armed !== null) throw new Error('an earlier dialog step is still waiting: each one answers the next dialog, so put the step that opens it in between');
+          dialogs.armed = a.value;
+          break;
         case 'upload': if (await uploadFiles(current, loc, a.files, timeout)) stepNotes.choosers.push(i); break;
         case 'wait':
           if (loc) await loc.first().waitFor({ state: 'visible', timeout: timeout });
@@ -594,6 +630,7 @@ async function runActions(page, actions, timeout) {
       throw wrapped;
     }
   }
+  await checkDialogUsed(current).catch(() => undefined);
   return { done: done, page: current };
 }
 
@@ -963,6 +1000,7 @@ let serverPlaywrightVersion = '';
     if (cfg.mode === 'perf') await context.addInitScript(perfInit);
     const watchHydration = cfg.mode === 'inspect' && !cfg.snapshotHtmlPath;
     if (watchHydration) await context.addInitScript(hydrationInit);
+    watchDialogs(context);
     let page = await context.newPage();
 
     // perf: count bytes per request over CDP (cross-origin sizes included)
@@ -1064,6 +1102,7 @@ let serverPlaywrightVersion = '';
           finalUrl: page.url(),
           title: await page.title(),
           actionsDone: actionsDone,
+          stepWarnings: stepNotes.warnings.length ? stepNotes.warnings : undefined,
           routeHits: routeHits,
           blockedWrites: blockedWrites.total ? blockedWrites : undefined,
           blockedResources: blockedResources.total || undefined,
@@ -1111,6 +1150,7 @@ let serverPlaywrightVersion = '';
           matchCount: 0,
           elements: [],
           actionsDone: actionsDone,
+          stepWarnings: stepNotes.warnings.length ? stepNotes.warnings : undefined,
           routeHits: routeHits,
           blockedWrites: blockedWrites.total ? blockedWrites : undefined,
           blockedResources: blockedResources.total || undefined,
@@ -1320,6 +1360,7 @@ let serverPlaywrightVersion = '';
     }
     data.consoleMessages = consoleMessages;
     data.actionsDone = actionsDone;
+    if (stepNotes.warnings.length) data.stepWarnings = stepNotes.warnings;
     if (stepNotes.choosers.length) data.choosers = stepNotes.choosers;
     if (context.pages().length > 1) data.tabs = await listTabs(context, page);
     data.routeHits = routeHits;
@@ -1345,7 +1386,7 @@ let serverPlaywrightVersion = '';
       // The server's own Playwright needs browsers of its own version.
       classified.hint = 'This project has no Node Playwright, so the server uses its own (' + serverPlaywrightVersion + '). Install its browser once: npx -y playwright@' + serverPlaywrightVersion + ' install chromium';
     }
-    const extra = (err && err.pageUrl ? '\nPage URL at failure: ' + err.pageUrl : '') + (err && err.callLog ? '\nCall log:\n' + err.callLog : '');
+    const extra = (err && err.pageUrl ? '\nPage URL at failure: ' + err.pageUrl : '') + (err && err.callLog ? '\nCall log:\n' + err.callLog : '') + stepNotes.warnings.map((w) => '\n' + w).join('');
     send({ ok: false, kind: classified.kind, error: message + extra, hint: classified.hint, actionsDone: err && err.actionsDone });
     try { if (browser) await closeBrowser(); } catch (closeErr) { /* ignore */ }
     process.exit(1);
