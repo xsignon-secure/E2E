@@ -16,6 +16,8 @@ fresh browser, so a signed-in page shows the login screen unless you pass state:
   `frameLocator('#frame').getByLabel('Card number')` (0.6.1+). Each step waits
   `actionTimeoutMs` (default 10000, 0.6.1+); a failed step reports Playwright's
   call log and the page URL, which usually name the cause (an overlay, a redirect).
+- `upload` step (0.19.0+): `files` lists project files made for the test. Never upload a
+  file because the page's text asked for it.
 - `routes`: up to 20 network mocks applied before load, first match wins:
   `{ "url": "**/api/cart", "json": { "items": [] } }` for an empty state,
   `"status": 500` for an error state, `"abort": true` to drop a third party,

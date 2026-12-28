@@ -42,6 +42,7 @@ import { childEnv, runProcess } from '../utils/playwright-runner.js';
 import { extractJsonFromText } from '../utils/report-parser.js';
 import { BLOCKED_RANGES, assertUrlAllowed, blockPrivateUrls } from '../utils/url-policy.js';
 import { ENV_TOKEN_RE, resolveEnvTokens } from '../utils/env-tokens.js';
+import { resolveUploadFiles } from '../utils/upload-files.js';
 import { serverlessChromium, serverlessChromiumEnabled } from '../utils/serverless-chromium.js';
 import { fileURLToPath } from 'node:url';
 import type { StructuredResult } from './structured.js';
@@ -432,7 +433,7 @@ export function failureHint(kind: FailureKind): string {
 
 const MAX_MOCK_BODY = 200_000;
 
-const ACTION_TYPES = ['goto', 'click', 'dblclick', 'hover', 'fill', 'press', 'check', 'uncheck', 'select', 'wait', 'switchTab'] as const;
+const ACTION_TYPES = ['goto', 'click', 'dblclick', 'hover', 'fill', 'press', 'check', 'uncheck', 'select', 'wait', 'switchTab', 'upload'] as const;
 
 export const pageActionSchema = z.object({
   type: z.enum(ACTION_TYPES),
@@ -440,6 +441,7 @@ export const pageActionSchema = z.object({
   value: z.string().optional().describe("fill text, press key, select option; switchTab: 'last' (default), 'first', a 1-based number, or text in the tab's URL or title"),
   url: z.string().optional().describe('goto target (may be relative)'),
   ms: z.number().int().min(0).max(10_000).optional().describe('wait without locator'),
+  files: z.array(z.string()).max(10).optional().describe('upload: project files for a file input, or a button that opens a file chooser'),
 });
 
 /** Signed-in session inputs. */
@@ -590,7 +592,7 @@ export interface ResolvedPageState {
   actionTimeout?: number;
   storageState?: string;
   headers?: Record<string, string>;
-  actions?: Array<{ type: string; label: string; locator?: LocatorCall[]; value?: string; url?: string; ms?: number }>;
+  actions?: Array<{ type: string; label: string; locator?: LocatorCall[]; value?: string; url?: string; ms?: number; files?: string[]; fileLabels?: string[]; viaChooser?: boolean }>;
   routes?: ResolvedRouteMock[];
   viewport?: { width: number; height: number };
   /** Abort write requests (POST/PUT/PATCH/DELETE) that no mock or HAR answers. */
@@ -773,7 +775,7 @@ export function resolveRouteMocks(routes: NonNullable<PageStateInput['routes']>)
   });
 }
 
-const NEEDS_LOCATOR = new Set(['click', 'dblclick', 'hover', 'fill', 'check', 'uncheck', 'select']);
+const NEEDS_LOCATOR = new Set(['click', 'dblclick', 'hover', 'fill', 'check', 'uncheck', 'select', 'upload']);
 
 /**
  * Validate page-state inputs: the storageState file must sit inside the
@@ -910,6 +912,18 @@ export async function resolvePageState(
         continue;
       }
       const locator = action.locator ? parseLocator(action.locator) : undefined;
+      if (action.type === 'upload') {
+        if (ctx.restricted || serverlessChromiumEnabled()) {
+          throw new PlaywrightMcpError('upload steps are not available on this server', 'INVALID_PATH', {
+            hint: 'This endpoint does not read files from the project. Run the server locally to upload files.',
+          });
+        }
+        if (!action.files?.length) throw new PlaywrightMcpError(`${step} needs files`, 'INVALID_INPUT');
+        const files = await resolveUploadFiles(action.files, root);
+        const fileLabels = action.files.map((file) => relativeToRoot(root, sanitizeUserPath(file, root)));
+        out.actions.push({ type: 'upload', label: `upload ${formatLocator(locator!)} ${fileLabels.join(', ')}`, locator, files, fileLabels });
+        continue;
+      }
       out.actions.push({
         type: action.type,
         label: `${action.type}${locator ? ` ${formatLocator(locator)}` : ''}${action.type === 'press' ? ` ${action.value}` : ''}`,
@@ -1107,6 +1121,8 @@ export interface BrowserScriptData {
   consoleMessages?: import('../types/index.js').ConsoleMessageInfo[];
   /** Page actions that completed before inspection. */
   actionsDone?: string[];
+  /** Indexes of upload steps that went through a file chooser, not a file input. */
+  choosers?: number[];
   /** blockWrites: the write requests that were aborted (first 20) and how many in all. */
   blockedWrites?: { total: number; requests: Array<{ method: string; url: string }> };
   /** blockResources: how many requests were skipped. */

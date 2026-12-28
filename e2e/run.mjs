@@ -247,6 +247,13 @@ async function startFixtureServer() {
         html('<label for="card">Card number</label><input id="card"><button>Pay</button>');
         return;
       }
+      if (req.method === 'GET' && req.url === '/upload') {
+        // One plain file input, and one button that opens a file chooser.
+        html(`<h1>Apply</h1><label for="cv">CV</label><input id="cv" type="file"><input id="hidden" type="file" style="display:none"><button id="attach">Attach a file</button><ul></ul>
+<script>for (const id of ['cv', 'hidden']) document.getElementById(id).onchange = (e) => { document.querySelector('ul').insertAdjacentHTML('beforeend', '<li>' + id + ' got ' + e.target.files[0].name + '</li>'); };
+document.getElementById('attach').onclick = () => document.getElementById('hidden').click();</script>`);
+        return;
+      }
       if (req.method === 'GET' && req.url === '/opener') {
         html('<h1>Shop</h1><button id="sso" onclick="window.open(\'/popup\', \'_blank\')">Sign in with SSO</button>');
         return;
@@ -673,6 +680,16 @@ async function phaseLivePage(client, origin) {
   check('page steps are confirmed and the report is in the structured result', steps?.total > 0 && steps.passed === steps.total && popupLast.result.structuredContent.report === popupLast.text && popupLast.text.includes(`${steps.total} of ${steps.total} passed`), JSON.stringify(popupLast.result.structuredContent).slice(0, 400));
   const noTab = await callTool(client, 'inspect-page', { url: `${origin}/opener`, actions: [{ type: 'switchTab', value: 'nowhere' }], actionTimeoutMs: 1_000 }, 60_000);
   check('switchTab names the open tabs when none matches', noTab.isError && noTab.text.includes('No tab matches "nowhere"'), noTab.text.slice(0, 400));
+
+  // Uploads: a file input, a button that opens a file chooser, and a refused secret.
+  const uploads = [{ type: 'upload', locator: "getByLabel('CV')", files: ['package.json'] }, { type: 'upload', locator: "getByRole('button', { name: 'Attach a file' })", files: ['playwright.config.ts'] }];
+  const uploaded = await callTool(client, 'inspect-page', { url: `${origin}/upload`, actions: uploads, view: 'aria' }, 60_000);
+  contains('upload fills a file input', uploaded.text, 'cv got package.json');
+  contains('upload answers the file chooser a button opens', uploaded.text, 'hidden got playwright.config.ts');
+  const uploadWalk = await callTool(client, 'generate-e2e-test', { description: 'apply with files', pageUrl: `${origin}/upload`, steps: uploads, file: 'tests/generated/apply.spec.ts' }, 120_000);
+  contains('a walked upload is written as a file chooser and passes', uploadWalk.text, "page.waitForEvent('filechooser')");
+  contains('the upload spec passes its first run', uploadWalk.text, '✅ Verified');
+  rmSync(path.join(fixtureRoot, 'tests', 'generated', 'apply.spec.ts'), { force: true });
 
   // blockWrites: the POST is aborted before it reaches the server.
   fixtureState.orders = 0;

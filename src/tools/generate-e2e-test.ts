@@ -270,6 +270,12 @@ export function stepCode(action: NonNullable<ResolvedPageState['actions']>[numbe
       return `await ${target}.selectOption(${quote(action.value ?? '')});`;
     case 'wait':
       return target ? `await expect(${target}.first()).toBeVisible();` : `await page.waitForTimeout(${Math.min(action.ms ?? 500, 10_000)});`;
+    case 'upload': {
+      const files = `[${(action.fileLabels ?? []).map(quote).join(', ')}]`;
+      return action.viaChooser
+        ? `await Promise.all([page.waitForEvent('filechooser').then((chooser) => chooser.setFiles(${files})), ${target}.click()]);`
+        : `await ${target}.setInputFiles(${files});`;
+    }
     default:
       return `await ${target}.${action.type}();`;
   }
@@ -408,6 +414,13 @@ export function pythonStepCode(action: NonNullable<ResolvedPageState['actions']>
       return `${target}.select_option(${pyStr(action.value ?? '')})`;
     case 'wait':
       return target ? `expect(${target}.first).to_be_visible()` : `page.wait_for_timeout(${Math.min(action.ms ?? 500, 10_000)})`;
+    case 'upload': {
+      const files = `[${(action.fileLabels ?? []).map(pyStr).join(', ')}]`;
+      // The lines after the first carry the indentation of the test body.
+      return action.viaChooser
+        ? `with page.expect_file_chooser() as chooser:\n        ${target}.click()\n    chooser.value.set_files(${files})`
+        : `${target}.set_input_files(${files})`;
+    }
     default:
       return `${target}.${action.type}()`;
   }
@@ -639,6 +652,7 @@ async function walkFlow(
     );
   }
   const data = outcome.data!;
+  for (const i of data.choosers ?? []) steps[i].viaChooser = true;
   const storageState = state.storageState ? relativeToRoot(root, state.storageState) : undefined;
   const endState = { entryUrl, finalUrl: data.finalUrl, snapshot: data.ariaTruncated ? undefined : data.ariaSnapshot, scope: args.assertScope };
   const spec = python

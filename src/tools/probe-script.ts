@@ -530,6 +530,25 @@ async function listTabs(context, active) {
   return tabs;
 }
 
+// What the steps found out on the way, for the result.
+const stepNotes = { choosers: [] };
+
+// A file input (or its label) takes the files directly; anything else is
+// clicked, and the file chooser it opens gets them.
+async function uploadFiles(page, loc, files, timeout) {
+  const isInput = await loc.evaluate((el) => {
+    const t = el.tagName === 'LABEL' ? el.control : el;
+    return !!t && t.tagName === 'INPUT' && t.type === 'file';
+  }, null, { timeout: timeout });
+  if (isInput) {
+    await loc.setInputFiles(files, { timeout: timeout });
+    return false;
+  }
+  const opened = await Promise.all([page.waitForEvent('filechooser', { timeout: timeout }), loc.click({ timeout: timeout })]);
+  await opened[0].setFiles(files, { timeout: timeout });
+  return true;
+}
+
 async function runActions(page, actions, timeout) {
   const done = [];
   let current = page;
@@ -555,6 +574,7 @@ async function runActions(page, actions, timeout) {
         case 'check': await loc.check({ timeout: timeout }); break;
         case 'uncheck': await loc.uncheck({ timeout: timeout }); break;
         case 'select': await loc.selectOption(a.value, { timeout: timeout }); break;
+        case 'upload': if (await uploadFiles(current, loc, a.files, timeout)) stepNotes.choosers.push(i); break;
         case 'wait':
           if (loc) await loc.first().waitFor({ state: 'visible', timeout: timeout });
           else await current.waitForTimeout(Math.min(a.ms || 500, 10000));
@@ -1300,6 +1320,7 @@ let serverPlaywrightVersion = '';
     }
     data.consoleMessages = consoleMessages;
     data.actionsDone = actionsDone;
+    if (stepNotes.choosers.length) data.choosers = stepNotes.choosers;
     if (context.pages().length > 1) data.tabs = await listTabs(context, page);
     data.routeHits = routeHits;
     if (blockedWrites.total) data.blockedWrites = blockedWrites;
