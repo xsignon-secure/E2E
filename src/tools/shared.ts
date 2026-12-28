@@ -1235,6 +1235,8 @@ export interface AccessibilityScan {
   violations: AccessibilityViolation[];
   passes: number;
   incomplete: number;
+  /** The rules axe could not decide, for a person to check. */
+  manual?: AccessibilityViolation[];
   scopeMissing?: boolean;
 }
 
