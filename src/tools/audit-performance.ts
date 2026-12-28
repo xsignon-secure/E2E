@@ -47,6 +47,18 @@ export const MOBILE_PROFILE: { cpuThrottle: number; network: NetworkProfile; vie
   viewport: { width: 412, height: 823 },
 };
 
+/**
+ * Time for the whole audit unless the caller sets `timeoutMs`. MCP clients
+ * commonly drop a call after 60 s, and a dropped call returns nothing, so
+ * further runs start only while they fit.
+ */
+export const TOTAL_BUDGET_MS = 45_000;
+
+/** Whether another run, as slow as the slowest so far, still fits. */
+export function anotherRunFits(elapsedMs: number, slowestRunMs: number, budgetMs: number): boolean {
+  return elapsedMs + slowestRunMs * 1.1 <= budgetMs;
+}
+
 export type MetricId = 'lcp' | 'cls' | 'inp' | 'tbt' | 'fcp' | 'ttfb';
 
 interface MetricSpec {
@@ -88,7 +100,7 @@ const auditPerformanceInput = z.object({
     .optional()
     .describe("'mobile': phone viewport, 4x CPU slowdown and slow 4G like Lighthouse mobile; 'none' (default): desktop, unthrottled"),
   cpuSlowdown: z.number().int().min(1).max(20).optional().describe('Override the CPU slowdown factor'),
-  runs: z.number().int().min(1).max(5).optional().describe('Load the page this many times and report the median (default 1)'),
+  runs: z.number().int().min(1).max(5).optional().describe('Load the page this many times and report the median (default 1). Without timeoutMs, runs that would pass 45 s in total are skipped'),
   budgets: budgetsShape.optional(),
   waitFor: z.string().optional().describe('Wait for this selector first'),
   ...pageStateShape,
@@ -97,7 +109,7 @@ const auditPerformanceInput = z.object({
     .optional()
     .describe('Navigation wait condition (default load)'),
   settleMs: z.number().int().min(0).max(10_000).optional().describe('Keep observing after load for late paints and shifts (default 1500)'),
-  timeoutMs: z.number().int().min(5_000).max(300_000).optional().describe('Limit per run in ms (default 60000)'),
+  timeoutMs: z.number().int().min(5_000).max(300_000).optional().describe('Limit per run in ms (default: 45000 for the whole audit)'),
 });
 
 export type AuditPerformanceInput = z.infer<typeof auditPerformanceInput>;
@@ -231,7 +243,7 @@ function locatorOf(elements: ElementInfo[], index: number): string | undefined {
 }
 
 /** Concrete causes and fixes for the metrics that are not good. */
-export function perfFindings(data: BrowserScriptData): string[] {
+export function perfFindings(data: BrowserScriptData, simulatedLatencyMs = 0): string[] {
   const scan = data.perf!;
   const out: string[] = [];
   const blocking = scan.renderBlocking;
@@ -242,7 +254,8 @@ export function perfFindings(data: BrowserScriptData): string[] {
     const tips: string[] = [];
     if (scan.lcpUrl) tips.push('preload it or set `fetchpriority="high"`, never `loading="lazy"` above the fold', 'serve it compressed (AVIF/WebP) at display size');
     if (blocking.length > 0) tips.push(`cut the ${blocking.length} render-blocking request(s) listed below`);
-    if (scan.ttfbMs !== undefined && rate('ttfb', scan.ttfbMs) !== 'good') tips.push('the server answers slowly, so cache or stream the HTML');
+    // The throttled network delays every response, so judge the server without that delay.
+    if (scan.ttfbMs !== undefined && rate('ttfb', scan.ttfbMs - simulatedLatencyMs) !== 'good') tips.push('the server answers slowly, so cache or stream the HTML');
     if (tips.length === 0) tips.push('render it from the HTML rather than after client-side JavaScript');
     out.push(`**LCP ${formatMs(scan.lcpMs)}** is ${what}${where ? ` (\`${where}\`)` : ''}: ${tips.join('; ')}.`);
   }
@@ -296,6 +309,10 @@ export function renderPerformance(
     budgets?: PerformanceBudgets;
     profile: string;
     runs: number;
+    /** Runs asked for, when some were skipped to stay within the time limit. */
+    requestedRuns?: number;
+    /** Latency the throttled network adds to every response. */
+    simulatedLatencyMs?: number;
     spread?: { lcp: [number, number] };
     stateLine?: string;
     routeLines?: string[];
@@ -312,6 +329,9 @@ export function renderPerformance(
   if (budgets?.requests !== undefined && scan.requests > budgets.requests) overBudget.push('request count');
   const weak = measured.filter((r) => r.rating !== 'good');
 
+  const skippedRuns = options.requestedRuns !== undefined && options.requestedRuns > options.runs;
+  const latency = options.simulatedLatencyMs ?? 0;
+
   const lines: string[] = [];
   if (budgets) {
     lines.push(
@@ -326,8 +346,13 @@ export function renderPerformance(
   }
   lines.push('');
   lines.push(
-    `**URL:** ${url}${data.finalUrl && data.finalUrl !== url ? ` → ${data.finalUrl}` : ''}  |  **Profile:** ${options.profile}  |  **Runs:** ${options.runs}${options.runs > 1 ? ' (median)' : ''}`,
+    `**URL:** ${url}${data.finalUrl && data.finalUrl !== url ? ` → ${data.finalUrl}` : ''}  |  **Profile:** ${options.profile}  |  **Runs:** ${options.runs}${skippedRuns ? ` of ${options.requestedRuns}` : ''}${options.runs > 1 ? ' (median)' : ''}`,
   );
+  if (skippedRuns) {
+    lines.push(
+      `> ⏱️ Stopped after ${options.runs} of ${options.requestedRuns} runs, because another could pass the ${TOTAL_BUDGET_MS / 1_000} s limit and many MCP clients drop a call after 60 s. Set \`timeoutMs\` (per run) to do them all if your client waits longer.`,
+    );
+  }
   if (options.stateLine) lines.push(`**Page state:** ${options.stateLine}`);
   lines.push(...describeSteps(options.steps ?? data.actionsDone?.length, data.actionsDone));
   lines.push('');
@@ -346,7 +371,11 @@ export function renderPerformance(
   }
   lines.push('');
 
-  const findings = perfFindings(data);
+  if (latency > 0 && scan.ttfbMs !== undefined && rate('ttfb', scan.ttfbMs) !== 'good' && rate('ttfb', scan.ttfbMs - latency) === 'good') {
+    lines.push(`> TTFB includes about ${formatMs(latency)} of simulated network delay, so it does not show a slow server.`, '');
+  }
+
+  const findings = perfFindings(data, latency);
   if (findings.length > 0) {
     lines.push('### What to fix', '');
     for (const finding of findings) lines.push(`- ${finding}`);
@@ -397,6 +426,7 @@ export const auditPerformanceTool = {
   inputSchema: auditPerformanceSchema,
   handler: async (args: AuditPerformanceInput, ctx: ToolContext): Promise<ToolResponse> =>
     guard('audit-performance', async () => {
+      const startedAt = Date.now();
       const url = assertHttpUrl(args.url);
       await assertUrlAllowed(url);
       if (args.browser && args.browser !== 'chromium') {
@@ -406,7 +436,6 @@ export const auditPerformanceTool = {
       }
       const root = await resolveProjectRoot(args.projectRoot, ctx);
       const state = await resolvePageState(args, root, url, ctx);
-      const timeoutMs = args.timeoutMs ?? 60_000;
       const mobile = args.throttle === 'mobile';
       const cpuThrottle = args.cpuSlowdown ?? (mobile ? MOBILE_PROFILE.cpuThrottle : 1);
       const runs = args.runs ?? 1;
@@ -418,7 +447,12 @@ export const auditPerformanceTool = {
         .join(', ');
 
       const results: BrowserScriptData[] = [];
+      let slowestRunMs = 0;
       for (let run = 1; run <= runs; run += 1) {
+        const elapsedMs = Date.now() - startedAt;
+        if (args.timeoutMs === undefined && run > 1 && !anotherRunFits(elapsedMs, slowestRunMs, TOTAL_BUDGET_MS)) break;
+        const timeoutMs = args.timeoutMs ?? Math.max(5_000, TOTAL_BUDGET_MS - elapsedMs);
+        const runStartedAt = Date.now();
         ctx.progress?.(run - 1, runs, `Loading ${url} (run ${run} of ${runs})`);
         const outcome = await runBrowserScript(
           {
@@ -439,6 +473,7 @@ export const auditPerformanceTool = {
           },
           { timeoutMs, signal: ctx.signal },
         );
+        if (!outcome.ok && outcome.kind === 'TIMEOUT' && args.timeoutMs === undefined && results.length > 0) break;
         if (!outcome.ok || !outcome.data?.perf) {
           const done = stepsBeforeFailure(args.actions?.length, outcome.actionsDone);
           return toolError(
@@ -449,6 +484,7 @@ export const auditPerformanceTool = {
           );
         }
         results.push(outcome.data);
+        slowestRunMs = Math.max(slowestRunMs, Date.now() - runStartedAt);
       }
       ctx.progress?.(runs, runs, 'Done');
 
@@ -456,13 +492,15 @@ export const auditPerformanceTool = {
       let text = renderPerformance(url, data, {
         budgets: args.budgets,
         profile,
-        runs,
+        runs: results.length,
+        requestedRuns: runs,
+        simulatedLatencyMs: mobile ? MOBILE_PROFILE.network.latencyMs : 0,
         steps: args.actions?.length,
         spread,
         stateLine: describePageState(state, root),
         routeLines: describeRouteHits(state, data.routeHits),
       });
-      const login = loginHint(data.finalUrl, state);
+      const login = loginHint(data.finalUrl, state, data.httpStatus);
       if (login) text += `\n\n> 🔒 ${login}`;
       const rows = metricRows(data.perf!, args.budgets);
       return toolText(text, {

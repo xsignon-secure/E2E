@@ -191,7 +191,7 @@ export const inspectPageTool = {
       if (data.httpStatus !== undefined && data.httpStatus >= 400) {
         lines.push(`> ⚠️ The page answered **HTTP ${data.httpStatus}**, so this is its error page.`, '');
       }
-      const login = loginHint(data.finalUrl, state);
+      const login = loginHint(data.finalUrl, state, data.httpStatus);
       if (login) lines.push(`> 🔒 ${login}`, '');
 
       if (view === 'aria') {

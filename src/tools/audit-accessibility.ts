@@ -224,7 +224,7 @@ export const auditAccessibilityTool = {
         routeLines: describeRouteHits(state, outcome.data.routeHits),
         selector: args.selector,
       });
-      const login = loginHint(outcome.data.finalUrl, state);
+      const login = loginHint(outcome.data.finalUrl, state, outcome.data.httpStatus);
       if (login) text += `\n\n> 🔒 ${login}`;
       const data = outcome.data;
       const shown = outcome.data.a11y.violations.filter((v) => impactRank(v.impact) <= impactRank(args.minImpact ?? 'minor'));

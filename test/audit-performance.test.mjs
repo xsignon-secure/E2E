@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  anotherRunFits,
   budgetCheck,
   formatBytes,
   formatMs,
@@ -109,4 +110,31 @@ test('budgetCheck uses the given budgets', () => {
   assert.ok(code.includes('page.goto("http://app/cart")'));
   assert.ok(code.includes('expect(vitals.lcp).toBeLessThan(1800)'));
   assert.ok(code.includes('expect(vitals.cls).toBeLessThan(0.05)'));
+});
+
+test('further runs start only while they fit the time limit', () => {
+  assert.equal(anotherRunFits(15_000, 15_000, 45_000), true);
+  assert.equal(anotherRunFits(30_000, 15_000, 45_000), false);
+});
+
+test('a report with skipped runs says how many were done', () => {
+  const data = { elements, elementCount: 2, matchCount: 0, finalUrl: 'http://app/', perf: scan() };
+  const cut = renderPerformance('http://app/', data, { profile: 'desktop', runs: 2, requestedRuns: 3 });
+  assert.match(cut, /\*\*Runs:\*\* 2 of 3 \(median\)/);
+  assert.match(cut, /Stopped after 2 of 3 runs/);
+  const full = renderPerformance('http://app/', data, { profile: 'desktop', runs: 3, requestedRuns: 3 });
+  assert.match(full, /\*\*Runs:\*\* 3 \(median\)/);
+  assert.ok(!full.includes('Stopped after'));
+});
+
+test('simulated network delay is not blamed on the server', () => {
+  const page = (ttfbMs) => ({ elements, elementCount: 2, matchCount: 0, finalUrl: 'http://app/', perf: scan({ ttfbMs }) });
+  const mobile = { profile: 'mobile, slow 4G', runs: 1, simulatedLatencyMs: 562.5 };
+  const quick = renderPerformance('http://app/', page(899), mobile);
+  assert.ok(!quick.includes('the server answers slowly'));
+  assert.match(quick, /TTFB includes about 563 ms of simulated network delay/);
+  const slow = renderPerformance('http://app/', page(1_700), mobile);
+  assert.ok(slow.includes('the server answers slowly'));
+  assert.ok(!slow.includes('TTFB includes'));
+  assert.ok(renderPerformance('http://app/', page(899), { profile: 'desktop', runs: 1 }).includes('the server answers slowly'));
 });
