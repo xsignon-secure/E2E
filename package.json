@@ -62,6 +62,7 @@
     "test": "npm run build && node test/run-tests.mjs",
     "coverage": "npm run build && c8 node test/run-tests.mjs",
     "e2e": "npm run build && node e2e/run.mjs",
+    "coverage:e2e": "npm run build && c8 --check-coverage=false --report-dir=coverage-e2e node e2e/run.mjs",
     "mcpb": "npm run build && node scripts/build-mcpb.mjs",
     "mcpb:smoke": "npm run mcpb && node scripts/mcpb-launch-sim.mjs && node scripts/mcpb-client-check.mjs",
     "mcpb:sign": "npm run mcpb && node scripts/sign-mcpb.mjs",

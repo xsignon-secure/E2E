@@ -57,8 +57,9 @@ jobs:
       - name: Install Playwright Chromium
         if: runner.os != 'Linux'
         run: npx playwright install chromium
+      # The Linux leg also reports what the browser suite covers.
       - name: Run integration suite
-        run: npm run e2e
+        run: npm run ${{ runner.os == 'Linux' && 'coverage:e2e' || 'e2e' }}
 
   pytest:
     name: pytest-playwright (live)

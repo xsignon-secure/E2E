@@ -24,6 +24,7 @@ npm run build   # tsc → dist/ (zero errors)
 npm test        # build + test/run-tests.mjs (unit tests, any Node ≥22)
 npm run coverage  # the same, with a line and branch coverage report
 npm run e2e     # build + e2e/run.mjs: live MCP ↔ Playwright integration suite
+npm run coverage:e2e  # the same, with a coverage report (no floor): the page tools and fixes run here
 npm run mcpb    # build + bundle dist/ into playwright-e2e-mcp-<version>.mcpb (+ .sha256)
 npm run mcpb:smoke   # ...then install that bundle in a temp dir, launch it and assert the handshake
 npm run mcpb:sign    # ...then sign it with MCPB_CERT/MCPB_KEY → <version>.signed.mcpb

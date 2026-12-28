@@ -27,6 +27,7 @@ playwright-report/
 blob-report/
 .playwright/
 coverage/
+coverage-e2e/
 
 # Integration-suite fixtures (e2e/run.mjs regenerates these)
 .pw-mcp/
