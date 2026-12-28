@@ -167,10 +167,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...inspectPageTool,
     title: 'Inspect live page DOM',
-    // Navigates and evaluates read-only DOM queries; never clicks or types.
+    // Page steps can click and submit, and har record writes a file.
     annotations: {
-      readOnlyHint: true,
-      idempotentHint: true,
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: inspectPageTool.handler as ToolSpec['handler'],
@@ -189,10 +190,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...validateSelectorTool,
     title: 'Validate selector or locator',
-    // Opens a page and queries the selector; no state-changing actions.
+    // Page steps can click and submit, and har record writes a file.
     annotations: {
-      readOnlyHint: true,
-      idempotentHint: true,
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: validateSelectorTool.handler as ToolSpec['handler'],
@@ -200,11 +202,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...auditAccessibilityTool,
     title: 'Audit page accessibility',
-    // Opens a page and runs axe-core; no state-changing actions beyond the
-    // caller's own `actions`.
+    // Page steps can click and submit, and har record writes a file.
     annotations: {
-      readOnlyHint: true,
-      idempotentHint: true,
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: auditAccessibilityTool.handler as ToolSpec['handler'],
@@ -212,11 +214,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...auditPerformanceTool,
     title: 'Audit page performance',
-    // Opens a page and reads performance entries; no state-changing actions
-    // beyond the caller's own `actions`.
+    // Page steps can click and submit, and har record writes a file.
     annotations: {
-      readOnlyHint: true,
-      idempotentHint: true,
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: auditPerformanceTool.handler as ToolSpec['handler'],

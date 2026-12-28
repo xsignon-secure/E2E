@@ -1,6 +1,6 @@
 {
   "name": "playwright-e2e-mcp",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "MCP server and agent skill that run, diagnose and fix failing Playwright tests (TypeScript and pytest): CI report diagnosis, trace analysis, verified locator fixes, flaky verdicts, breaking commits, heal guard, accessibility and Web Vitals audits.",
   "author": "xsignon-secure (https://github.com/xsignon-secure)",
   "mcpName": "io.github.xsignon-secure/E2E",
@@ -62,6 +62,7 @@
     "test": "npm run build && node test/run-tests.mjs",
     "coverage": "npm run build && c8 node test/run-tests.mjs",
     "e2e": "npm run build && node e2e/run.mjs",
+    "coverage:e2e": "npm run build && c8 --check-coverage=false --report-dir=coverage-e2e node e2e/run.mjs",
     "mcpb": "npm run build && node scripts/build-mcpb.mjs",
     "mcpb:smoke": "npm run mcpb && node scripts/mcpb-launch-sim.mjs && node scripts/mcpb-client-check.mjs",
     "mcpb:sign": "npm run mcpb && node scripts/sign-mcpb.mjs",

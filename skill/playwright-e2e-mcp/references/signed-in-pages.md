@@ -51,3 +51,8 @@ types the current authenticator code from the secret in `totpSecretEnv`.
 When a response says the page landed on a login screen, retry with
 `storageState`. `suggest-fix` takes `storageState` and `headers` too when you heal
 against a live `url`.
+
+## Real data
+
+Page steps click and submit for real. On a staging or production site pass `blockWrites: true`
+unless the user asked for the change (a login that sends a POST needs it off).

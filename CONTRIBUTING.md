@@ -45,6 +45,10 @@ places: `package.json`, `server.json`, `action.yml`, the plugin and extension ma
 templates, the skill and the docs), add `release-notes/v<version>.md`, merge, and push the
 `v<version>` tag. CI publishes npm, the MCP Registry, the Docker image and the GitHub release.
 
+Each publish workflow first waits for CI on the tagged commit (`scripts/wait-for-ci.mjs`) and
+stops if a required job failed. When macOS had no runner, the job ends as cancelled: re-run that
+CI job, then re-run the publish workflows that failed.
+
 npm accepts the release through trusted publishing: the package settings on npmjs.com name
 this repository and `publish-npm.yml`, and no npm token is stored. A new trusted publisher
 expires unless a release succeeds within 2 days, so add it just before pushing a tag.
