@@ -270,7 +270,7 @@ done.ondrop = (e) => { e.preventDefault(); done.append(document.getElementById('
         return;
       }
       // Shapes that broke on real websites: late frames, late content, look-alike rows, endless ads.
-      const late = { '/late-frames': '<frameset><frame name="top" src="/late-middle"></frameset>', '/late-middle': '<frameset><frame name="mid" src="/late-inner"></frameset>', '/late-inner': '<div id="content">MIDDLE</div>' }[req.url];
+      const late = { '/late-frames': '<iframe name="top" src="/late-middle"></iframe>', '/late-middle': '<iframe name="mid" src="/late-inner"></iframe>', '/late-inner': '<div id="content">MIDDLE</div>' }[req.url];
       if (req.method === 'GET' && late) {
         setTimeout(() => html(late), req.url === '/late-frames' ? 0 : 400);
         return;
@@ -783,7 +783,7 @@ async function phaseLivePage(client, origin) {
   const look = (page, args = {}) => callTool(client, 'inspect-page', { url: `${origin}${page}`, ...args }, 60_000);
   const reveal = (value) => look('/reveal', { screenshot: true, actions: [{ type: 'fill', locator: "getByLabel('Password')", value }, press('Show')] });
   const [lateFrame, lateApp, blank, twins] = await Promise.all([
-    callTool(client, 'validate-selector', { url: `${origin}/late-frames`, selector: `frameLocator('frame[name="top"]').frameLocator('frame[name="mid"]').locator('#content')` }, 60_000),
+    callTool(client, 'validate-selector', { url: `${origin}/late-frames`, selector: `frameLocator('iframe[name="top"]').frameLocator('iframe[name="mid"]').locator('#content')` }, 60_000),
     look('/late-app'),
     look('/blank'),
     look('/look-alikes', { selector: 'a' }),
@@ -791,7 +791,7 @@ async function phaseLivePage(client, origin) {
   contains('validate-selector waits for a frame that loads late', lateFrame.text, '1 match');
   contains('content an app draws late is waited for', lateApp.text, "getByRole('button', { name: 'Ready' })");
   contains('an empty page says what to pass', blank.text, 'pass `waitFor`');
-  const rows = [...twins.text.matchAll(/locator: `([^`]+)`/g)].map((m) => m[1]);
+  const rows = [...twins.text.matchAll(/^\d+\. `([^`]+)`/gm)].map((m) => m[1]);
   check('look-alike rows each get their own locator', rows.length > 10 && new Set(rows).size === rows.length, rows.slice(0, 5).join('\n'));
   const answered = (name) => look('/chain', { actions: [{ type: 'dialog', value: 'accept' }, press(name)] });
   const [thenAlert, thenConfirm, shownA, shownB, ads] = await Promise.all([
