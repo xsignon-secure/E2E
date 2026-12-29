@@ -33,7 +33,8 @@ To pick the clients yourself, pass `--client`: `claude`, `cursor`, `vscode`, `ge
 npx -y playwright-e2e-mcp init --client cursor,vscode
 ```
 
-Use `--tools=core` to expose only the seven tools of the fix loop (smaller tool context).
+The server starts with the core tools and loads the rest on request. If the client does not
+show tools loaded later, pass `--tools=all`; `--tools=core` keeps only the seven tools of the fix loop.
 
 ### Client-native alternatives
 

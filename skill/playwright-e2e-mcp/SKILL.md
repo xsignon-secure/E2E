@@ -13,7 +13,7 @@ and concrete next steps. It can also propose and apply a verified fix for a brok
 locator, inspect pages behind a login, run long suites in the background and keep
 a local history of every run.
 
-This skill is written for playwright-e2e-mcp 0.18.1 and works with 0.2.0 or
+This skill is written for playwright-e2e-mcp 0.19.0 and works with 0.2.0 or
 newer. If `suggest-fix`, `get-run-status` or `analyze-history` is missing, the
 server is older than 0.2.0: use the steps that do not need those tools and tell
 the user to update it. `references/versions.md` lists
@@ -38,8 +38,8 @@ the user.
    their client (`npx -y playwright-e2e-mcp init` sets up every client the
    project uses). Writing or reviewing tests by hand still works: follow
    `references/writing-tests.md`. Do not fall back to shelling out to `npx playwright test` unless
-   the user asks. If only some are missing, the server may run a smaller tool
-   profile (`--tools=core` exposes `run-test`, `get-run-status`, `get-failure`,
+   the user asks. If only some are missing, that is normal: since 0.19.0 the server starts
+   with the core tools, and it may run a smaller profile (`--tools=core` exposes `run-test`, `get-run-status`, `get-failure`,
    `suggest-fix`, `diagnose-flaky`, `check-test-change` and `list-tests`). If a `load-tools`
    tool is listed, call it with the profile you need (`inspect`, `triage`, `author`) or the tool
    names, then use them; otherwise work with what is there and mention the profile when a task

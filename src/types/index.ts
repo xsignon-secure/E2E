@@ -152,9 +152,16 @@ export interface ToolContext {
  * MCP tool return value (content blocks + optional structured payload).
  * The index signature keeps it assignable to the SDK's CallToolResult.
  */
+export interface ImageBlock {
+  type: 'image';
+  /** Base64. */
+  data: string;
+  mimeType: 'image/jpeg' | 'image/png';
+}
+
 export interface ToolResponse {
   [key: string]: unknown;
-  content: Array<{ type: 'text'; text: string }>;
+  content: Array<{ type: 'text'; text: string } | ImageBlock>;
   isError?: boolean;
   structuredContent?: Record<string, unknown>;
 }
@@ -365,6 +372,8 @@ export interface TestFailure {
   durationMs?: number;
   /** Absolute path of the Playwright trace.zip captured for this attempt. */
   tracePath?: string;
+  /** Absolute path of the screenshot Playwright attached to this attempt. */
+  screenshotPath?: string;
   /** Test console output (stdout) captured for this attempt. */
   stdout?: string;
 }

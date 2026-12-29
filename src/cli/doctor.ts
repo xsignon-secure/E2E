@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { detectProject, findTestFiles } from '../utils/project-detector.js';
-import { LAZY_PROFILE, SERVER_VERSION, TOOL_PROFILES, estimateToolTokens, resolveToolSelection } from '../server.js';
+import { LAZY_PROFILE, SERVER_VERSION, TOOL_PROFILES, estimateToolTokens, resolveStdioSelection } from '../server.js';
 import { SERVER_NAME, SKILL_NAME } from './init.js';
 import { checkForUpdate, UPGRADE_HINT, type UpdateCheckOptions } from '../utils/update-check.js';
 
@@ -153,7 +153,7 @@ export async function versionCheck(options: UpdateCheckOptions = {}): Promise<Do
 /**
  * The tools setting a client config passes to the server: `--tools=<list>`
  * (or `"--tools", "<list>"` as two args) in its args or PW_MCP_TOOLS in its env (JSON or Codex TOML). Undefined when
- * the file has neither, so the server lists every tool.
+ * the file has neither, so the server starts with `auto`.
  */
 export function toolsSettingIn(text: string): string | undefined {
   const flag = /--tools(?:=|["']\s*,\s*["'])([^"'\s\]]+)/.exec(text);
@@ -166,18 +166,20 @@ export function toolsSettingIn(text: string): string | undefined {
  * Shows how many tools the server would expose and roughly how many tokens
  * their definitions cost the model per request (characters ÷ 4). The setting
  * comes from PW_MCP_TOOLS in this shell, else from the first client config
- * that sets one. When all tools are loaded, warns and suggests a profile.
+ * that sets one. When all tools are loaded, warns and suggests the default.
  */
 export function toolsCheck(toolsSpec = process.env.PW_MCP_TOOLS, source = 'PW_MCP_TOOLS'): DoctorCheck {
-  const resolved = resolveToolSelection(toolsSpec);
+  const resolved = resolveStdioSelection(toolsSpec);
   const total = TOOL_PROFILES.all.length;
-  const exposed = resolved.tools ?? TOOL_PROFILES.all;
+  const exposed = resolved.tools ?? [];
   const count = exposed.length;
   const tokens = estimateToolTokens(exposed);
   const tokenStr = tokens >= 1000 ? `~${(tokens / 1000).toFixed(1)}k` : `~${tokens}`;
   const from = toolsSpec?.trim() ? `; ${toolsSpec.trim()} from ${source}` : '';
   const lazy = resolved.lazy ? ' + load-tools' : '';
-  const detail = `${count}/${total} tools${lazy} exposed (${tokenStr} tokens / request${from})`;
+  const detail = toolsSpec?.trim()
+    ? `${count}/${total} tools${lazy} exposed (${tokenStr} tokens / request${from})`
+    : `${count + 1} tools, auto (default): the rest load on request (${tokenStr} tokens / request)`;
   if (resolved.unknown.length > 0) {
     return {
       name: 'Tools',
@@ -191,7 +193,7 @@ export function toolsCheck(toolsSpec = process.env.PW_MCP_TOOLS, source = 'PW_MC
       name: 'Tools',
       status: 'warn',
       detail,
-      fix: 'Pass --tools=core (or --tools=auto) in your MCP client config to save tokens',
+      fix: 'Remove the tools setting from your MCP client config to start small and load tools on request (keep it if your client ignores tool list changes)',
     };
   }
   return { name: 'Tools', status: 'ok', detail };

@@ -37,6 +37,7 @@ import {
   clipLines,
   codeFence,
   describeRouteHits,
+  describeSteps,
   formatDuration,
   guard,
   pageActionSchema,
@@ -256,6 +257,12 @@ function buildSpec(options: {
 /** Max end-state snapshot lines asserted in full; longer ones fall back to headings. */
 const MAX_SNAPSHOT_LINES = 60;
 
+/** `accept()`, `dismiss()` or `accept('text')` for a dialog step's value. */
+function dialogCall(value: string | undefined, literal: (text: string) => string): string {
+  if (value?.startsWith('accept:')) return `accept(${literal(value.slice('accept:'.length))})`;
+  return value === 'accept' ? 'accept()' : 'dismiss()';
+}
+
 /** One walked step as Playwright code. */
 export function stepCode(action: NonNullable<ResolvedPageState['actions']>[number]): string {
   const target = action.locator ? `page.${formatLocator(action.locator)}` : undefined;
@@ -270,6 +277,16 @@ export function stepCode(action: NonNullable<ResolvedPageState['actions']>[numbe
       return `await ${target}.selectOption(${quote(action.value ?? '')});`;
     case 'wait':
       return target ? `await expect(${target}.first()).toBeVisible();` : `await page.waitForTimeout(${Math.min(action.ms ?? 500, 10_000)});`;
+    case 'drag':
+      return `await ${target}.dragTo(page.${formatLocator(action.to ?? [])});`;
+    case 'dialog':
+      return `page.once('dialog', (dialog) => dialog.${dialogCall(action.value, quote)});`;
+    case 'upload': {
+      const files = `[${(action.fileLabels ?? []).map(quote).join(', ')}]`;
+      return action.viaChooser
+        ? `await Promise.all([page.waitForEvent('filechooser').then((chooser) => chooser.setFiles(${files})), ${target}.click()]);`
+        : `await ${target}.setInputFiles(${files});`;
+    }
     default:
       return `await ${target}.${action.type}();`;
   }
@@ -408,6 +425,17 @@ export function pythonStepCode(action: NonNullable<ResolvedPageState['actions']>
       return `${target}.select_option(${pyStr(action.value ?? '')})`;
     case 'wait':
       return target ? `expect(${target}.first).to_be_visible()` : `page.wait_for_timeout(${Math.min(action.ms ?? 500, 10_000)})`;
+    case 'drag':
+      return `${target}.drag_to(page.${formatPythonLocator(action.to ?? [])})`;
+    case 'dialog':
+      return `page.once("dialog", lambda dialog: dialog.${dialogCall(action.value, pyStr)})`;
+    case 'upload': {
+      const files = `[${(action.fileLabels ?? []).map(pyStr).join(', ')}]`;
+      // The lines after the first carry the indentation of the test body.
+      return action.viaChooser
+        ? `with page.expect_file_chooser() as chooser:\n        ${target}.click()\n    chooser.value.set_files(${files})`
+        : `${target}.set_input_files(${files})`;
+    }
     default:
       return `${target}.${action.type}()`;
   }
@@ -639,6 +667,7 @@ async function walkFlow(
     );
   }
   const data = outcome.data!;
+  for (const i of data.choosers ?? []) steps[i].viaChooser = true;
   const storageState = state.storageState ? relativeToRoot(root, state.storageState) : undefined;
   const endState = { entryUrl, finalUrl: data.finalUrl, snapshot: data.ariaTruncated ? undefined : data.ariaSnapshot, scope: args.assertScope };
   const spec = python
@@ -663,6 +692,7 @@ async function walkFlow(
   if (!targetPath) lines.push(declined ? '_Not written: you declined. The code is below._' : '_Not written (`write: false`) — code below._');
   lines.push(
     `**Walked:** ${steps.length} step(s) from ${entryUrl}${data.finalUrl && data.finalUrl !== entryUrl ? ` → ${data.finalUrl}` : ''}, every locator acted on the live page`,
+    ...describeSteps(undefined, undefined, data.stepWarnings),
   );
   const mocks = describeRouteHits(state, data.routeHits);
   if (mocks.length > 0) lines.push(...mocks);

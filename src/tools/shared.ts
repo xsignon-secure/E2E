@@ -42,6 +42,7 @@ import { childEnv, runProcess } from '../utils/playwright-runner.js';
 import { extractJsonFromText } from '../utils/report-parser.js';
 import { BLOCKED_RANGES, assertUrlAllowed, blockPrivateUrls } from '../utils/url-policy.js';
 import { ENV_TOKEN_RE, resolveEnvTokens } from '../utils/env-tokens.js';
+import { resolveUploadFiles } from '../utils/upload-files.js';
 import { serverlessChromium, serverlessChromiumEnabled } from '../utils/serverless-chromium.js';
 import { fileURLToPath } from 'node:url';
 import type { StructuredResult } from './structured.js';
@@ -87,11 +88,12 @@ export function stepsData(asked: number | undefined, done: string[] | undefined)
   return asked ? { actions: { passed: done?.length ?? 0, total: asked } } : {};
 }
 
-/** One Markdown line confirming the page steps that ran. */
-export function describeSteps(asked: number | undefined, done: string[] | undefined): string[] {
-  if (!asked) return [];
+/** Markdown lines confirming the page steps that ran, and what went unanswered on the way. */
+export function describeSteps(asked: number | undefined, done: string[] | undefined, warnings: string[] = []): string[] {
+  const notes = warnings.map((warning) => `> ⚠️ ${warning}`);
+  if (!asked) return notes;
   const passed = done?.length ?? 0;
-  return [`**Steps:** ${passed} of ${asked} passed${passed ? `: ${done!.join('; ')}` : ''}`];
+  return [`**Steps:** ${passed} of ${asked} passed${passed ? `: ${done!.join('; ')}` : ''}`, ...notes];
 }
 
 /** The same for a call that failed, appended to its error message. */
@@ -432,14 +434,16 @@ export function failureHint(kind: FailureKind): string {
 
 const MAX_MOCK_BODY = 200_000;
 
-const ACTION_TYPES = ['goto', 'click', 'dblclick', 'hover', 'fill', 'press', 'check', 'uncheck', 'select', 'wait', 'switchTab'] as const;
+const ACTION_TYPES = ['goto', 'click', 'dblclick', 'hover', 'fill', 'press', 'check', 'uncheck', 'select', 'wait', 'switchTab', 'upload', 'drag', 'dialog'] as const;
 
 export const pageActionSchema = z.object({
   type: z.enum(ACTION_TYPES),
   locator: z.string().optional().describe("Locator or selector, e.g. getByRole('button', { name: 'Next' })"),
-  value: z.string().optional().describe("fill text, press key, select option; switchTab: 'last' (default), 'first', a 1-based number, or text in the tab's URL or title"),
+  value: z.string().optional().describe("fill text, press key, select option; switchTab: 'last' (default), 'first', a 1-based number, or text in the tab's URL or title; dialog: 'accept', 'dismiss' or 'accept:<prompt text>', placed before the step that opens it"),
+  to: z.string().optional().describe('drag: locator to drop on'),
   url: z.string().optional().describe('goto target (may be relative)'),
   ms: z.number().int().min(0).max(10_000).optional().describe('wait without locator'),
+  files: z.array(z.string()).max(10).optional().describe('upload: project files for a file input, or a button that opens a file chooser'),
 });
 
 /** Signed-in session inputs. */
@@ -493,7 +497,7 @@ export const pageStateShape = {
   blockWrites: z
     .boolean()
     .optional()
-    .describe('Abort POST/PUT/PATCH/DELETE requests no mock answers, so steps cannot change real data (default: PW_MCP_BLOCK_WRITES)'),
+    .describe('Abort POST/PUT/PATCH/DELETE requests no mock answers, the usual ways to change data (default: PW_MCP_BLOCK_WRITES)'),
   blockResources: z
     .array(z.enum(['image', 'media', 'font', 'stylesheet', 'trackers']))
     .max(5)
@@ -590,7 +594,7 @@ export interface ResolvedPageState {
   actionTimeout?: number;
   storageState?: string;
   headers?: Record<string, string>;
-  actions?: Array<{ type: string; label: string; locator?: LocatorCall[]; value?: string; url?: string; ms?: number }>;
+  actions?: Array<{ type: string; label: string; locator?: LocatorCall[]; value?: string; url?: string; ms?: number; files?: string[]; fileLabels?: string[]; viaChooser?: boolean; to?: LocatorCall[] }>;
   routes?: ResolvedRouteMock[];
   viewport?: { width: number; height: number };
   /** Abort write requests (POST/PUT/PATCH/DELETE) that no mock or HAR answers. */
@@ -773,7 +777,7 @@ export function resolveRouteMocks(routes: NonNullable<PageStateInput['routes']>)
   });
 }
 
-const NEEDS_LOCATOR = new Set(['click', 'dblclick', 'hover', 'fill', 'check', 'uncheck', 'select']);
+const NEEDS_LOCATOR = new Set(['click', 'dblclick', 'hover', 'fill', 'check', 'uncheck', 'select', 'upload', 'drag']);
 
 /**
  * Validate page-state inputs: the storageState file must sit inside the
@@ -909,7 +913,37 @@ export async function resolvePageState(
         out.actions.push({ type: 'switchTab', label: `switchTab ${want}`, value: want });
         continue;
       }
+      if (action.type === 'dialog') {
+        // Spaces inside the prompt text belong to it.
+        const given = action.value?.trimStart() ?? '';
+        const answer = given.startsWith('accept:') ? given : given.trim();
+        if (!/^(accept|dismiss)$|^accept:/.test(answer)) {
+          throw new PlaywrightMcpError(`${step}: value must be accept, dismiss or accept:<prompt text>`, 'INVALID_INPUT', {
+            hint: 'Put the dialog step before the step that opens the dialog.',
+          });
+        }
+        out.actions.push({ type: 'dialog', label: `dialog ${answer.startsWith('accept:') ? 'accept with text' : answer}`, value: answer });
+        continue;
+      }
       const locator = action.locator ? parseLocator(action.locator) : undefined;
+      if (action.type === 'drag') {
+        if (!action.to) throw new PlaywrightMcpError(`${step} needs "to", the locator to drop on`, 'INVALID_INPUT');
+        const to = parseLocator(action.to);
+        out.actions.push({ type: 'drag', label: `drag ${formatLocator(locator!)} to ${formatLocator(to)}`, locator, to });
+        continue;
+      }
+      if (action.type === 'upload') {
+        if (ctx.restricted || serverlessChromiumEnabled()) {
+          throw new PlaywrightMcpError('upload steps are not available on this server', 'INVALID_PATH', {
+            hint: 'This endpoint does not read files from the project. Run the server locally to upload files.',
+          });
+        }
+        if (!action.files?.length) throw new PlaywrightMcpError(`${step} needs files`, 'INVALID_INPUT');
+        const files = await resolveUploadFiles(action.files, root);
+        const fileLabels = action.files.map((file) => relativeToRoot(root, sanitizeUserPath(file, root)));
+        out.actions.push({ type: 'upload', label: `upload ${formatLocator(locator!)} ${fileLabels.join(', ')}`, locator, files, fileLabels });
+        continue;
+      }
       out.actions.push({
         type: action.type,
         label: `${action.type}${locator ? ` ${formatLocator(locator)}` : ''}${action.type === 'press' ? ` ${action.value}` : ''}`,
@@ -1010,6 +1044,11 @@ export interface BrowserScriptConfig extends Omit<ResolvedPageState, never> {
   actionTimeout?: number;
   /** Screenshot target path (mode: 'screenshot'). */
   screenshotPath?: string;
+  /** inspect: also save a JPEG of the viewport here, under maxShotBytes. */
+  viewportShotPath?: string;
+  maxShotBytes?: number;
+  /** inspect: when optional work (locator checks, the screenshot) must stop (epoch ms), so it never uses up the call. */
+  deadline?: number;
   /** Capture the full scrollable page (mode: 'screenshot'). */
   fullPage?: boolean;
   /** a11y: path of axe.min.js, the axe tags to run, and nodes kept per rule. */
@@ -1107,6 +1146,12 @@ export interface BrowserScriptData {
   consoleMessages?: import('../types/index.js').ConsoleMessageInfo[];
   /** Page actions that completed before inspection. */
   actionsDone?: string[];
+  /** inspect: whether the viewport screenshot was saved, or why not. */
+  viewportShot?: { saved: boolean; note?: string };
+  /** Dialogs nobody answered, and dialog steps nothing used. */
+  stepWarnings?: string[];
+  /** Indexes of upload steps that went through a file chooser, not a file input. */
+  choosers?: number[];
   /** blockWrites: the write requests that were aborted (first 20) and how many in all. */
   blockedWrites?: { total: number; requests: Array<{ method: string; url: string }> };
   /** blockResources: how many requests were skipped. */

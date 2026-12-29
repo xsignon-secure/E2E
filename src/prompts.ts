@@ -46,6 +46,8 @@ export function registerPrompts(server: McpServer): void {
         [
           'Triage flaky Playwright tests with the playwright-e2e-mcp tools:',
           '',
+          'If analyze-history or diagnose-flaky is not in your tool list, first call load-tools with load: ["triage"].',
+          '',
           '1. Call analyze-history (view: "flaky") to rank unstable tests; if there is little history, run run-test with args: ["--repeat-each=5"] first.',
           '2. Call analyze-history with view: "patterns" to see failures that share one cause.',
           '3. For the top flaky test, call diagnose-flaky with runs: 5 for fresh evidence.',

@@ -354,7 +354,7 @@ export function renderPerformance(
     );
   }
   if (options.stateLine) lines.push(`**Page state:** ${options.stateLine}`);
-  lines.push(...describeSteps(options.steps ?? data.actionsDone?.length, data.actionsDone));
+  lines.push(...describeSteps(options.steps ?? data.actionsDone?.length, data.actionsDone, data.stepWarnings));
   lines.push('');
 
   lines.push(`| Metric | Value | Rating |${budgets ? ' Budget |' : ''}`, `| --- | --- | --- |${budgets ? ' --- |' : ''}`);

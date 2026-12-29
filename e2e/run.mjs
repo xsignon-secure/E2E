@@ -247,6 +247,66 @@ async function startFixtureServer() {
         html('<label for="card">Card number</label><input id="card"><button>Pay</button>');
         return;
       }
+      if (req.method === 'GET' && req.url === '/upload') {
+        // One plain file input, and one button that opens a file chooser.
+        html(`<h1>Apply</h1><label for="cv">CV</label><input id="cv" type="file"><input id="hidden" type="file" style="display:none"><button id="attach">Attach a file</button><ul></ul>
+<script>for (const id of ['cv', 'hidden']) document.getElementById(id).onchange = (e) => { document.querySelector('ul').insertAdjacentHTML('beforeend', '<li>' + id + ' got ' + e.target.files[0].name + '</li>'); };
+document.getElementById('attach').onclick = () => document.getElementById('hidden').click();</script>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/board') {
+        // Drag and drop, a confirm and a prompt.
+        html(`<h1>Board</h1><div id="card" draggable="true" style="width:80px;height:30px">Card</div><div id="done" data-testid="done" style="width:200px;height:80px;margin-top:40px"><h2>Done</h2></div>
+<button onclick="document.getElementById('out').textContent = confirm('Delete the card?') ? 'deleted' : 'kept'">Delete</button>
+<button onclick="document.getElementById('out').textContent = 'renamed to ' + prompt('New name?')">Rename</button><p id="out"></p>
+<script>const done = document.getElementById('done');
+done.ondragover = (e) => e.preventDefault();
+done.ondrop = (e) => { e.preventDefault(); done.append(document.getElementById('card')); document.querySelector('h2').textContent = 'Done (1)'; };</script>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/never.woff2') return; // no answer on purpose
+      if (req.method === 'GET' && req.url === '/stuck-font') {
+        html(`<style>@font-face { font-family: Stuck; src: url(/never.woff2); } button { font-family: Stuck; }</style><button>Pay now</button>`);
+        return;
+      }
+      // Shapes that broke on real websites: late frames, late content, look-alike rows, endless ads.
+      const late = { '/late-frames': '<iframe name="top" src="/late-middle"></iframe>', '/late-middle': '<iframe name="mid" src="/late-inner"></iframe>', '/late-inner': '<div id="content">MIDDLE</div>' }[req.url];
+      if (req.method === 'GET' && late) {
+        setTimeout(() => html(late), req.url === '/late-frames' ? 0 : 400);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/late-app') {
+        html(`<div id="r"></div><script>setTimeout(() => { document.getElementById('r').innerHTML = '<button>Ready</button>'; }, 1500)</script>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/blank') {
+        html('<div></div>');
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/look-alikes') {
+        html(`<main>${`<section>${'<div>'.repeat(7)}<a href="#">Same</a>${'</div>'.repeat(7)}</section>`.repeat(78)}</main>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/ads') {
+        html('<h1>News</h1><img src="/never.woff2">');
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/chain') {
+        html(`<button onclick="if (confirm('Delete?')) alert('Deleted!')">Delete</button><button onclick="if (confirm('Sure?')) confirm('Really?')">Twice</button>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/reveal') {
+        html(`<label>Password <input id="p" type="password"></label><button onclick="document.getElementById('p').type = 'text'">Show</button>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/ask') {
+        html(`<button onclick="document.cookie = 'who=' + prompt('Code?') + ';path=/'">Log in</button>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/secret') {
+        html(`<h1>Sign in</h1><label>Password <input type="password"></label><iframe srcdoc="<label>PIN <input type='password'></label>"></iframe>`);
+        return;
+      }
       if (req.method === 'GET' && req.url === '/opener') {
         html('<h1>Shop</h1><button id="sso" onclick="window.open(\'/popup\', \'_blank\')">Sign in with SSO</button>');
         return;
@@ -674,6 +734,79 @@ async function phaseLivePage(client, origin) {
   const noTab = await callTool(client, 'inspect-page', { url: `${origin}/opener`, actions: [{ type: 'switchTab', value: 'nowhere' }], actionTimeoutMs: 1_000 }, 60_000);
   check('switchTab names the open tabs when none matches', noTab.isError && noTab.text.includes('No tab matches "nowhere"'), noTab.text.slice(0, 400));
 
+  // Uploads: a file input, a button that opens a file chooser, and a refused secret.
+  const uploads = [{ type: 'upload', locator: "getByLabel('CV')", files: ['package.json'] }, { type: 'upload', locator: "getByRole('button', { name: 'Attach a file' })", files: ['playwright.config.ts'] }];
+  const uploaded = await callTool(client, 'inspect-page', { url: `${origin}/upload`, actions: uploads, view: 'aria' }, 60_000);
+  contains('upload fills a file input', uploaded.text, 'cv got package.json');
+  contains('upload answers the file chooser a button opens', uploaded.text, 'hidden got playwright.config.ts');
+  const uploadWalk = await callTool(client, 'generate-e2e-test', { description: 'apply with files', pageUrl: `${origin}/upload`, steps: uploads, file: 'tests/generated/apply.spec.ts' }, 120_000);
+  contains('a walked upload is written as a file chooser and passes', uploadWalk.text, "page.waitForEvent('filechooser')");
+  contains('the upload spec passes its first run', uploadWalk.text, '✅ Verified');
+  rmSync(path.join(fixtureRoot, 'tests', 'generated', 'apply.spec.ts'), { force: true });
+
+  // Drag and drop, and dialogs answered by the step before the click.
+  const board = (actions) => callTool(client, 'inspect-page', { url: `${origin}/board`, actions, view: 'aria' }, 60_000);
+  const press = (name) => ({ type: 'click', locator: `getByRole('button', { name: '${name}' })` });
+  const [dragged, confirmed, renamed, unanswered, late2, twice] = await Promise.all([
+    board([{ type: 'drag', locator: "getByText('Card')", to: "getByTestId('done')" }]),
+    board([{ type: 'dialog', value: 'accept' }, press('Delete')]),
+    board([{ type: 'dialog', value: 'accept:Ann' }, press('Rename')]),
+    board([press('Delete')]),
+    board([press('Delete'), { type: 'dialog', value: 'accept' }]),
+    board([{ type: 'dialog', value: 'accept' }, { type: 'dialog', value: 'accept' }]),
+  ]);
+  contains('drag moves the card to the other column', dragged.text, 'Done (1)');
+  check('a dialog step accepts the confirm', confirmed.text.includes('deleted') && !confirmed.text.includes('⚠️ '), confirmed.text.slice(0, 500));
+  contains('a dialog step answers the prompt', renamed.text, 'renamed to Ann');
+  check('an unanswered dialog is dismissed and reported', unanswered.text.includes('kept') && unanswered.text.includes('A dialog ("Delete the card?") was dismissed; put a dialog step before'), unanswered.text.slice(0, 500));
+  contains('a dialog step after the click says where it goes', late2.text, 'it goes before the step that opens the dialog');
+  check('two dialog steps in a row are refused', twice.isError && twice.text.includes('an earlier dialog step is still waiting'), twice.text.slice(0, 400));
+
+  // screenshot: a JPEG image block, the same picture whatever was typed as password.
+  const pictured = (password) => callTool(client, 'inspect-page', { url: `${origin}/secret`, screenshot: true, actions: [{ type: 'fill', locator: "getByLabel('Password')", value: password }, { type: 'fill', locator: "frameLocator('iframe').getByLabel('PIN')", value: password }] }, 60_000);
+  const [shotA, shotB] = await Promise.all([pictured('a'), pictured('much-longer-secret')]);
+  const [imageA, imageB] = [shotA, shotB].map((r) => r.result.content.find((block) => block.type === 'image'));
+  check('inspect-page returns the page as a JPEG image block', imageA?.mimeType === 'image/jpeg' && Buffer.from(imageA.data, 'base64').subarray(0, 2).toString('hex') === 'ffd8', shotA.text.slice(0, 500));
+  check('password fields are painted over, in iframes too', imageA !== undefined && imageA.data === imageB?.data, `${imageA?.data.length} vs ${imageB?.data.length}`);
+  const savedShot = /also saved as `([^`]+)`/.exec(shotA.text)?.[1];
+  check('the screenshot is kept in the project data folder', savedShot !== undefined && existsSync(path.join(fixtureRoot, savedShot)), shotA.text.slice(0, 500));
+
+  // A font that never arrives holds up the picture, not the page data.
+  const stuck = await callTool(client, 'inspect-page', { url: `${origin}/stuck-font`, screenshot: true, timeoutMs: 9_000 }, 60_000);
+  check('a screenshot that cannot finish is left out and the call succeeds', !stuck.isError && stuck.text.includes('**Screenshot:** left out') && stuck.text.includes('Pay now'), stuck.text.slice(0, 400));
+
+  // A walked flow must say that nothing answered its dialog.
+  const walkedDialog = await callTool(client, 'generate-e2e-test', { description: 'delete card', pageUrl: `${origin}/board`, steps: [press('Delete')], write: false }, 60_000);
+  contains('walk: an unanswered dialog is reported', walkedDialog.text, 'A dialog ("Delete the card?") was dismissed');
+
+  // What real websites did in the field test.
+  const look = (page, args = {}) => callTool(client, 'inspect-page', { url: `${origin}${page}`, ...args }, 60_000);
+  const reveal = (value) => look('/reveal', { screenshot: true, actions: [{ type: 'fill', locator: "getByLabel('Password')", value }, press('Show')] });
+  const [lateFrame, lateApp, blank, twins] = await Promise.all([
+    callTool(client, 'validate-selector', { url: `${origin}/late-frames`, selector: `frameLocator('iframe[name="top"]').frameLocator('iframe[name="mid"]').locator('#content')` }, 60_000),
+    look('/late-app'),
+    look('/blank'),
+    look('/look-alikes', { selector: 'a' }),
+  ]);
+  contains('validate-selector waits for a frame that loads late', lateFrame.text, '1 match');
+  contains('content an app draws late is waited for', lateApp.text, "getByRole('button', { name: 'Ready' })");
+  contains('an empty page says what to pass', blank.text, 'pass `waitFor`');
+  const rows = [...twins.text.matchAll(/^\d+\. `([^`]+)`/gm)].map((m) => m[1]);
+  check('look-alike rows each get their own locator', rows.length > 10 && new Set(rows).size === rows.length, rows.slice(0, 5).join('\n'));
+  const answered = (name) => look('/chain', { actions: [{ type: 'dialog', value: 'accept' }, press(name)] });
+  const [thenAlert, thenConfirm, shownA, shownB, ads] = await Promise.all([
+    answered('Delete'),
+    answered('Twice'),
+    reveal('a'),
+    reveal('much-longer-secret'),
+    callTool(client, 'audit-performance', { url: `${origin}/ads`, timeoutMs: 12_000 }, 60_000),
+  ]);
+  check('an alert after an answered confirm is only reported', thenAlert.text.includes('An alert ("Deleted!") opened') && !thenAlert.text.includes('put a dialog step'), thenAlert.text.slice(0, 500));
+  contains('a second dialog from one step is explained', thenConfirm.text, 'only the first can be answered');
+  const [revealedA, revealedB] = [shownA, shownB].map((r) => r.result.content.find((block) => block.type === 'image')?.data);
+  check('a password revealed by a button stays painted over', revealedA !== undefined && revealedA === revealedB, shownA.text.slice(0, 400));
+  contains('a page that never finishes loading gets the right advice', ads.text, 'waitUntil: "domcontentloaded"');
+
   // blockWrites: the POST is aborted before it reaches the server.
   fixtureState.orders = 0;
   const blocked = await callTool(client, 'inspect-page', { url: `${origin}/order`, blockWrites: true, actions: [{ type: 'click', locator: '#place' }, { type: 'wait', locator: "getByText('blocked')" }], view: 'locators' }, 60_000);
@@ -715,6 +848,11 @@ async function phaseLivePage(client, origin) {
     badLogin.result.structuredContent?.valid === false && badLogin.text.includes('LOGIN FAILED') && !existsSync(path.join(fixtureRoot, 'playwright', '.auth', 'wrong.json')),
     badLogin.text.slice(0, 400),
   );
+  await callTool(client, 'save-login', { url: `${origin}/ask`, name: 'ask', actions: [{ type: 'dialog', value: 'accept:{{env:E2E_PASSWORD}}' }, { type: 'click', locator: "getByRole('button', { name: 'Log in' })" }] }, 60_000);
+  const askPath = path.join(fixtureRoot, 'playwright', '.auth', 'ask.json');
+  check('a secret from the environment answers a login prompt', existsSync(askPath) && readFileSync(askPath, 'utf8').includes(LOGIN_PASSWORD), 'the cookie does not hold the value');
+  rmSync(askPath, { force: true });
+
   const blockedEnv = await callTool(client, 'save-login', { url: `${origin}/signin`, actions: [{ type: 'fill', locator: "getByLabel('Email')", value: '{{env:HOME}}' }], name: 'leak' }, 60_000);
   check('save-login refuses environment variables outside the test-login allowlist', blockedEnv.isError && blockedEnv.text.includes('HOME'), blockedEnv.text.slice(0, 300));
 
@@ -1074,6 +1212,14 @@ async function phaseHistoryAndHeal(client) {
   rmSync(healPath, { force: true });
 
   // A locator that now matches two elements: strict mode violation.
+  // A failure whose screenshot Playwright kept, returned as an image.
+  const shotSpec = path.join(fixtureRoot, 'tests', 'shot.spec.ts');
+  writeFileSync(shotSpec, "import { test, expect } from '@playwright/test';\ntest.use({ screenshot: 'only-on-failure' });\ntest('shows the page', async ({ page }) => {\n  await page.goto('/');\n  await expect(page.getByText('Not there')).toBeVisible({ timeout: 500 });\n});\n");
+  await callTool(client, 'run-test', { testFiles: ['tests/shot.spec.ts'], retryOnFailure: false }, 180_000);
+  const pictureOfFailure = await callTool(client, 'get-failure', { screenshot: true }, 60_000);
+  check('get-failure returns the failure screenshot as an image', pictureOfFailure.result.content.some((block) => block.type === 'image' && block.mimeType === 'image/png'), pictureOfFailure.text.slice(-900));
+  rmSync(shotSpec, { force: true });
+
   const strictPath = path.join(fixtureRoot, 'tests', 'strict.spec.ts');
   writeFileSync(
     strictPath,
@@ -1224,6 +1370,7 @@ async function main() {
       PW_MCP_PROJECT_ROOT: fixtureRoot,
       FIXTURE_PORT: new URL(fixture.origin).port,
       PW_MCP_SHUFFLE_SEEDS: '1,4,2',
+      PW_MCP_TOOLS: 'all',
       E2E_PASSWORD: LOGIN_PASSWORD,
       E2E_TOTP_SECRET: LOGIN_TOTP_SECRET,
       LOG_LEVEL: process.env.E2E_LOG_LEVEL ?? 'warn',

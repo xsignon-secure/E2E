@@ -2,7 +2,8 @@
 
 [← README](../README.md) · [Hosted endpoint](hosted-endpoint.md) · [Development](development.md)
 
-Every argument of the twenty-one tools, with example output. The short list is in the
+Every argument of the twenty-one tools, with example output. Over stdio the server starts with the
+core tools; `load-tools` turns on the others (`--tools=all` lists them all). The short list is in the
 [README](../README.md#-tools).
 
 ## Structured results
@@ -57,7 +58,7 @@ out; results still carry the same fields.
 | --- | --- | --- |
 | `storageState` | string | Path inside the project to a Playwright storageState JSON (cookies + localStorage), e.g. `playwright/.auth/user.json` from your setup project. Defaults to `PW_MCP_STORAGE_STATE` |
 | `headers` | object | Extra HTTP headers for every request, e.g. `{ "Authorization": "Bearer …" }` |
-| `actions` | array | Up to 20 steps run in order after load: `{ "type": "click" \| "dblclick" \| "hover" \| "fill" \| "press" \| "check" \| "uncheck" \| "select" \| "wait" \| "goto", "locator"?, "value"?, "url"?, "ms"? }`. Locators use Playwright syntax, e.g. `getByRole('button', { name: 'Open settings' })`; reach into an iframe with `frameLocator('#checkout').getByLabel('Card number')` or `locator('#checkout').contentFrame()…`. Each call opens a fresh browser, so a login belongs in the same `actions` list (or use `storageState`); end with a `wait` on something the target state shows. A popup or new tab (an OAuth or payment window) is reached with `{ "type": "switchTab", "value"?: "last" \| "first" \| "2" \| "accounts.google" }`: the newest tab by default, a 1-based number, or text in the tab's URL or title; later steps and the inspection run there, and the result lists every open tab |
+| `actions` | array | Up to 20 steps run in order after load: `{ "type": "click" \| "dblclick" \| "hover" \| "fill" \| "press" \| "check" \| "uncheck" \| "select" \| "wait" \| "goto" \| "upload" \| "drag" \| "dialog", "locator"?, "value"?, "url"?, "ms"?, "files"?, "to"? }`. Locators use Playwright syntax, e.g. `getByRole('button', { name: 'Open settings' })`; reach into an iframe with `frameLocator('#checkout').getByLabel('Card number')` or `locator('#checkout').contentFrame()…`. Each call opens a fresh browser, so a login belongs in the same `actions` list (or use `storageState`); end with a `wait` on something the target state shows. A popup or new tab (an OAuth or payment window) is reached with `{ "type": "switchTab", "value"?: "last" \| "first" \| "2" \| "accounts.google" }`: the newest tab by default, a 1-based number, or text in the tab's URL or title; later steps and the inspection run there, and the result lists every open tab |
 | `actionTimeoutMs` | number | How long each action waits for its element to be visible, enabled and uncovered (default `10000`, max `120000`). Keep `timeoutMs` above the total |
 | `routes` | array | Up to 20 network mocks applied before the page loads, first match wins: `{ "url": "**/api/cart", "method"?, "status"?, "json"? \| "body"?, "contentType"?, "headers"?, "abort"?, "delayMs"? }`. `json`, `body` or `status` fulfils the request, `abort: true` fails it, and `delayMs` alone slows the real request |
 | `viewport` | object | `{ "width": 390, "height": 844 }` (default 1280×720) |
@@ -72,6 +73,25 @@ out; results still carry the same fields.
 
 Steps act on the real page: a click can submit a form or delete a record. The page tools are therefore
 not marked read-only (0.18.1+), and a client may ask before it runs them.
+
+**Upload files** (0.19.0+) with `{ "type": "upload", "locator": "getByLabel('CV')", "files": ["tests/fixtures/cv.pdf"] }`:
+1 to 10 files inside the project, 10 MB each. The locator is a file input, or a button that opens a
+file chooser. Hidden files and folders (`.env`, `.git`, `.auth`), `*.env`, private keys and saved logins are
+refused by name and by content, so a page cannot easily talk the agent into sending them. Other secrets,
+such as a password in a plain text file, are not recognized. Not available on the hosted endpoint.
+
+**See the page** (0.19.0+): `inspect-page` with `"screenshot": true` also returns the visible page as an image, after
+the steps. Password and one-time-code fields are painted black, also after a "show password" button. The picture is left out, with a note, when it is
+over 1 MB, and a copy goes to `.playwright-e2e-mcp/screens/` (git-ignored, newest 20). `get-failure` takes
+`"screenshot": true` too and returns the one Playwright saved (`use: { screenshot: 'only-on-failure' }`), unless it is over 1 MB or 8000 pixels long. Off by
+default, because an image costs tokens.
+
+**Drag and drop** (0.19.0+): `{ "type": "drag", "locator": "getByText('Card')", "to": "getByTestId('done')" }`.
+
+**Browser dialogs** (`alert`, `confirm`, `prompt`; 0.19.0+): `{ "type": "dialog", "value": "accept" }`, `"dismiss"` or
+`"accept:Ann"` to type into a prompt. It answers the next dialog, so put it **before** the step that
+opens one. One step can open several dialogs, but only the first can be answered; the others are dismissed and
+the result says so. An `alert` needs no step. In `save-login`, the text after `accept:` may hold `{{env:NAME}}`.
 
 Mocks make states that are hard to reach easy to inspect, audit or measure: the error
 banner after a 500, the empty list, the spinner of a slow API, the page without a
@@ -160,6 +180,7 @@ in playwright.config.* so Playwright starts it automatically.
 | Argument | Type | Description |
 | --- | --- | --- |
 | `index` | number | 1-based failure index from the last run (default `1`) |
+| `screenshot` | boolean | Also return the screenshot Playwright saved for this failure, unmasked (default `false`, 0.19.0+) |
 | `projectRoot` | string | Only used when re-reading the stored report |
 
 Returns the message/code frame, expected vs actual, stack, failure kind with a
@@ -183,6 +204,7 @@ numbered next steps (re-run this single test by `file:line`, headed/debug mode,
 | `selector` | string | Inspect matches of this selector instead of the whole DOM |
 | `waitFor` | string | Wait for a selector (CSS or `text=…`) before inspecting |
 | `waitUntil` | `load` \| `domcontentloaded` \| `networkidle` | Navigation wait condition |
+| `screenshot` | boolean | Also return the visible page as an image, password fields masked (default `false`) |
 | `includeHtml` | boolean | Include the rendered HTML (capped) |
 | `maxHtmlChars` | number | HTML cap, default `20000` |
 | `timeoutMs` | number | Overall limit, default `45000` |

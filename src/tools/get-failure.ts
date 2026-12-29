@@ -4,10 +4,13 @@
  * stack, diagnosis and concrete next steps).
  */
 
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { z } from 'zod';
 import { PlaywrightMcpError } from '../types/index.js';
-import type { LastRunRecord, TestFailure, ToolContext, ToolResponse } from '../types/index.js';
+import type { ImageBlock, LastRunRecord, TestFailure, ToolContext, ToolResponse } from '../types/index.js';
+import { projectImage } from '../utils/image-content.js';
+import { normalizePath, relativeToRoot, toNativePath } from '../utils/path-utils.js';
 import { parseReportJson } from '../utils/report-parser.js';
 import { readFailureTrace } from '../utils/trace-reader.js';
 import type { FailureTraceContext } from '../utils/trace-reader.js';
@@ -28,6 +31,7 @@ const getFailureInput = z.object({
     .min(1)
     .optional()
     .describe('1-based failure index from the last run (default 1)'),
+  screenshot: z.boolean().optional().describe('Also return the screenshot of the failure as an image (default false)'),
   projectRoot: z.string().optional().describe('Only used to re-read the stored report'),
 });
 
@@ -56,7 +60,7 @@ function nextSteps(failure: TestFailure, index: number): string[] {
     const selectorMatch = /locator\((['"`])(.+?)\1\)/.exec(failure.message);
     const selector = selectorMatch ? selectorMatch[2] : '<your-selector>';
     steps.push(
-      `Verify the selector against the live page: \`validate-selector\` with \`selector: "${selector}"\`, or \`inspect-page\` to see the real DOM.`,
+      `Verify the selector against the live page: \`validate-selector\` with \`selector: "${selector}"\`, or \`inspect-page\` to see the real DOM. If they are not in your tool list, call \`load-tools\` with \`load: ["inspect"]\` first.`,
     );
   }
   if (failure.failureKind === 'server-unreachable') {
@@ -227,6 +231,25 @@ async function renderFailureDetail(failure: TestFailure, index: number, total: n
   return lines.join('\n');
 }
 
+/** pytest-playwright names no attachments; its screenshot sits next to the trace. */
+async function screenshotBesideTrace(tracePath: string | undefined): Promise<string | undefined> {
+  if (!tracePath) return undefined;
+  const dir = path.dirname(toNativePath(tracePath));
+  const name = (await readdir(dir).catch(() => [])).filter((file) => /^test-failed-\d+\.png$/.test(file)).sort().pop();
+  return name ? normalizePath(path.join(dir, name)) : undefined;
+}
+
+/** The screenshot section, and the image itself when there is one to show. */
+async function failureScreenshot(failure: TestFailure, root: string, ctx: ToolContext): Promise<{ lines: string[]; block?: ImageBlock }> {
+  const heading = ['### Screenshot', ''];
+  if (ctx.restricted) return { lines: [...heading, '> Screenshots are not available on this server.', ''] };
+  const file = failure.screenshotPath ?? (await screenshotBesideTrace(failure.tracePath));
+  if (!file) return { lines: [...heading, "> No screenshot was saved; set `use: { screenshot: 'only-on-failure' }` in playwright.config.* (pytest: `--screenshot only-on-failure`).", ''] };
+  const { block, note } = await projectImage(file, root);
+  const shown = `\`${relativeToRoot(root, file)}\``;
+  return { lines: [...heading, note ? `> ${note}: ${shown}` : `The page at the failure is attached: ${shown}`, ''], block };
+}
+
 /**
  * Every failure of a run. The run-level result caps failures; re-read the
  * JSON report for the full list when more failures were recorded than shown.
@@ -285,6 +308,8 @@ export const getFailureTool = {
       const index = Math.min(args.index ?? 1, total);
       const failure = failures[index - 1];
       const parts: Array<string | undefined> = [await renderFailureDetail(failure, index, total)];
+      const shot = args.screenshot ? await failureScreenshot(failure, record.projectRoot, ctx) : undefined;
+      if (shot) parts.push(...shot.lines);
 
       if (total > 1) {
         parts.push('### All failures in this run', '');
@@ -318,7 +343,7 @@ export const getFailureTool = {
         );
       }
 
-      return toolText(parts.filter((part): part is string => part !== undefined).join('\n'), {
+      const response = toolText(parts.filter((part): part is string => part !== undefined).join('\n'), {
         failure: {
           ...failureData(failure),
           ...(failure.expected !== undefined ? { expected: failure.expected } : {}),
@@ -327,5 +352,7 @@ export const getFailureTool = {
         index,
         total,
       });
+      if (shot?.block) response.content.push(shot.block);
+      return response;
     }),
 };

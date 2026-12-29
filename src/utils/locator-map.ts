@@ -27,6 +27,12 @@ function method(locator: string): string {
   return locator.slice(0, locator.indexOf('(') + 1);
 }
 
+/** Heading note: whether every listed locator was tried on the page and matched only its element. */
+export function locatorCheckNote(elements: ElementInfo[]): string {
+  const open = elements.filter((element) => !element.locators?.length).length;
+  return open === 0 ? 'locators verified unique' : `${elements.length - open} locators verified unique, ${open} marked unchecked`;
+}
+
 function best(element: ElementInfo): string {
   const chain = element.locators?.[0];
   return chain ? formatLocator(chain) : element.selector;
@@ -41,7 +47,7 @@ export function renderLocatorLine(element: ElementInfo, position: number): strin
     .slice(0, 1)
     .map((alt) => `\`${alt}\``);
   const label = element.role ? `${element.role}${element.name ? ` "${clip(element.name, 60)}"` : ''}` : element.tag;
-  return `${position}. \`${first}\` — ${label}${alts.length > 0 ? ` · also ${alts.join(', ')}` : ''}`;
+  return `${position}. \`${first}\` — ${label}${alts.length > 0 ? ` · also ${alts.join(', ')}` : ''}${element.locators?.length ? '' : ' · unchecked'}`;
 }
 
 /**
@@ -53,7 +59,7 @@ export function locatorShape(element: ElementInfo): string {
     .replace(/'(?:[^'\\]|\\.)*'/g, "'…'")
     .replace(/"(?:[^"\\]|\\.)*"/g, '"…"')
     .replace(/\d+/g, '#');
-  return `${element.role ?? element.tag}|${shape}`;
+  return `${element.role ?? element.tag}|${element.locators?.length ? '' : 'unchecked|'}${shape}`;
 }
 
 interface Run {

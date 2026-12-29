@@ -250,11 +250,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...compareVisualStateTool,
     title: 'Compare visual state',
-    // Navigates the app; the baseline action overwrites a stored baseline.
+    // Navigates the app, and its steps can click and submit; the baseline action overwrites a stored baseline.
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
-      idempotentHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: compareVisualStateTool.handler as ToolSpec['handler'],
@@ -347,11 +347,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...saveLoginTool,
     title: 'Save a login session',
-    // Drives a browser through a live login and writes a session file.
+    // Drives a browser through live steps, which can click and submit, and writes a session file.
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
+      destructiveHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: saveLoginTool.handler as ToolSpec['handler'],
@@ -370,10 +370,10 @@ export interface CreateServerOptions {
   /** Aborted when the HTTP client goes away; combined with the MCP request signal. */
   requestSignal?: AbortSignal;
   /**
-   * Allow `PW_MCP_TOOLS=auto` (load more tools on request). Only a server
-   * that lives for the whole connection can keep loaded tools, so stdio
-   * sets this; the stateless HTTP bridge, which builds a server per
-   * request, lists every selected tool instead.
+   * Allow `PW_MCP_TOOLS=auto` (load more tools on request) and make it the
+   * default. Only a server that lives for the whole connection can keep
+   * loaded tools, so stdio sets this; the stateless HTTP bridge, which
+   * builds a server per request, lists every selected tool instead.
    */
   lazyTools?: boolean;
 }
@@ -454,6 +454,15 @@ export function resolveToolSelection(spec: string | undefined): { tools?: string
   if (selected.size === 0) return { unknown };
   // Keep the registry's order so tools/list is stable.
   return { tools: TOOLS.map((tool) => tool.name).filter((name) => selected.has(name)), unknown, ...(lazy ? { lazy } : {}) };
+}
+
+/**
+ * The selection a stdio server starts with. No setting, or one that names
+ * nothing known, means `auto`: about 2.6k tokens of definitions instead of 13k.
+ */
+export function resolveStdioSelection(spec: string | undefined): ReturnType<typeof resolveToolSelection> {
+  const resolved = resolveToolSelection(spec);
+  return resolved.tools ? resolved : { ...resolveToolSelection(LAZY_PROFILE), unknown: resolved.unknown };
 }
 
 export function resolveDefaultProjectRoot(): string {
@@ -560,6 +569,27 @@ function registerLoadTools(server: McpServer, registered: Map<string, Registered
   );
 }
 
+type ToolCall = (request: { params: { name: string } }, extra: unknown) => unknown;
+
+/**
+ * Calling a tool that is not loaded yet: say how to load it. The MCP library
+ * only answers "Tool X disabled" and has no hook for this, so its handler is
+ * wrapped; if a later version moves it, that shorter answer comes back.
+ */
+function explainHiddenTools(server: McpServer, registered: Map<string, RegisteredTool>): void {
+  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, ToolCall> })._requestHandlers;
+  const call = handlers?.get?.('tools/call');
+  if (!handlers || !call) return;
+  handlers.set('tools/call', async (request, extra) => {
+    const name = request?.params?.name;
+    if (registered.get(name)?.enabled === false) {
+      const text = `${name} is not loaded yet: call load-tools with load: ["${name}"], then call it again. If your client cannot load tools, start the server with --tools=all.`;
+      return { content: [{ type: 'text', text }], isError: true };
+    }
+    return call(request, extra);
+  });
+}
+
 export function createServer(options: CreateServerOptions = {}): McpServer {
   const projectRoot = options.projectRoot ?? resolveDefaultProjectRoot();
   const store = options.store ?? createToolStore();
@@ -583,8 +613,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
 
   let selection = options.tools;
   let lazy = false;
-  if (!selection && process.env.PW_MCP_TOOLS) {
-    const resolved = resolveToolSelection(process.env.PW_MCP_TOOLS);
+  if (!selection) {
+    const resolved = options.lazyTools ? resolveStdioSelection(process.env.PW_MCP_TOOLS) : resolveToolSelection(process.env.PW_MCP_TOOLS);
     if (resolved.unknown.length > 0) {
       logger.warn('PW_MCP_TOOLS names unknown tools or profiles; ignoring them', {
         unknown: resolved.unknown,
@@ -673,7 +703,10 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     registered.set(tool.name, handle);
     if (lazy && !enabled.includes(tool)) handle.disable();
   }
-  if (lazy) registerLoadTools(server, registered);
+  if (lazy) {
+    registerLoadTools(server, registered);
+    explainHiddenTools(server, registered);
+  }
 
   if (!options.tools) registerPrompts(server);
   // The interactive test report view (MCP Apps).
@@ -730,6 +763,6 @@ export async function startServer(): Promise<void> {
   logger.info('serving over stdio', {
     version: SERVER_VERSION,
     projectRoot: resolveDefaultProjectRoot(),
-    tools: resolveToolSelection(process.env.PW_MCP_TOOLS).tools ?? TOOLS.map((tool) => tool.name),
+    tools: resolveStdioSelection(process.env.PW_MCP_TOOLS).tools,
   });
 }

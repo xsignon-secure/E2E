@@ -30,7 +30,7 @@ const page = http.createServer((_req, res) => {
 });
 await new Promise((resolve) => page.listen(0, '127.0.0.1', resolve));
 
-const env = { ...process.env, LOG_LEVEL: 'error', PW_MCP_PROJECT_ROOT: project };
+const env = { ...process.env, LOG_LEVEL: 'error', PW_MCP_PROJECT_ROOT: project, PW_MCP_TOOLS: 'inspect' };
 delete env.NODE_PATH; // nothing but the install itself may supply Playwright
 const transport = new StdioClientTransport({ command: process.execPath, args: [entry], cwd: project, env });
 const client = new Client({ name: 'installed-smoke', version: '1' });

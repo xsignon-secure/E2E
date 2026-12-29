@@ -35,6 +35,7 @@ their `index` numbers stay the ones `get-failure` takes.
 | Argument | Type | Notes |
 | --- | --- | --- |
 | `index` | number | 1-based failure index from the last run (default 1) |
+| `screenshot` | boolean | Also return the screenshot Playwright saved for this failure (0.19.0+) |
 
 Returns the message and code frame, expected vs actual, stack, failure kind and
 diagnosis, console output, the DOM snapshot at failure with the failed action and
@@ -68,12 +69,13 @@ becomes the last run for `get-failure`, `suggest-fix` and `diagnose-flaky`.
 | `selector` | string | Inspect only matches of this CSS selector |
 | `waitFor` | string | Wait for a selector (CSS or `text=...`) first |
 | `waitUntil` | `load` \| `domcontentloaded` \| `networkidle` | Navigation wait |
+| `screenshot` | boolean | Also return a picture of the visible page, for layout or visual questions; costs image tokens (0.19.0+) |
 | `includeHtml` | boolean | Include rendered HTML (capped by `maxHtmlChars`, default 20000) |
 | `timeoutMs` | number | Default 45000 |
 | `view` | `elements` \| `locators` \| `aria` | `locators` (default): compact map of interactive elements with verified locators, repeated blocks shown once; `elements`: full DOM inventory; `aria` (0.5.0+): accessibility snapshot of the page or of `selector`, with a `toMatchAriaSnapshot` assertion |
 | `storageState` | string | Playwright storageState JSON inside the project (signed-in session); defaults to `PW_MCP_STORAGE_STATE` |
 | `headers` | object | Extra HTTP headers |
-| `actions` | array | Up to 20 steps after load: `{ type: click\|dblclick\|fill\|press\|check\|uncheck\|select\|hover\|wait\|goto, locator?, value?, url?, ms? }`. Locators may start with `frameLocator('#frame')` or use `.contentFrame()` for iframes (0.6.1+). `{ type: 'switchTab', value?: 'last'\|'first'\|'2'\|text in URL or title }` moves to a popup or new tab (0.8.0+) |
+| `actions` | array | Up to 20 steps after load: `{ type: click\|dblclick\|fill\|press\|check\|uncheck\|select\|hover\|wait\|goto, locator?, value?, url?, ms? }`. `{ type: 'upload', locator, files: ['tests/fixtures/cv.pdf'] }` sends project files to a file input or a button that opens a file chooser (0.19.0+; hidden files, keys and saved logins are refused). `{ type: 'drag', locator, to }` drops one element on another, and `{ type: 'dialog', value: 'accept'\|'dismiss'\|'accept:<prompt text>' }` answers the next alert, confirm or prompt: put it before the step that opens it (0.19.0+). Locators may start with `frameLocator('#frame')` or use `.contentFrame()` for iframes (0.6.1+). `{ type: 'switchTab', value?: 'last'\|'first'\|'2'\|text in URL or title }` moves to a popup or new tab (0.8.0+) |
 | `actionTimeoutMs` | number | How long each action waits for its element (0.6.1+, default 10000) |
 | `routes` | array | Up to 20 network mocks before load, first match wins: `{ url (glob), method?, status?, json? \| body?, contentType?, headers?, abort?, delayMs? }` (0.5.0+). The result reports hits per mock |
 | `blockResources` | array | Skip `image`, `media`, `font`, `stylesheet`, `trackers` requests (0.14.0+) |

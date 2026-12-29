@@ -132,17 +132,25 @@ export function findForeignTrace(resolved: string, root: string, traceDirs: stri
   return undefined;
 }
 
+type Attachment = { name?: string; path?: string; contentType?: string };
+
 /** Locate the trace.zip attachment for a failed attempt, if any. */
-function resolveTracePath(
-  attachments: Array<{ name?: string; path?: string; contentType?: string }> | undefined,
-  ctx: WalkContext,
-): string | undefined {
-  for (const attachment of attachments ?? []) {
-    const name = attachment.name ?? '';
-    const contentType = attachment.contentType ?? '';
-    const isTrace =
-      name === 'trace' || name.endsWith('.zip') || contentType.includes('zip') || contentType.includes('trace');
-    if (!isTrace || !attachment.path) continue;
+function resolveTracePath(attachments: Attachment[] | undefined, ctx: WalkContext): string | undefined {
+  return resolveAttachment(
+    (attachments ?? []).filter(({ name = '', contentType = '' }) => name === 'trace' || name.endsWith('.zip') || contentType.includes('zip') || contentType.includes('trace')),
+    ctx,
+  );
+}
+
+/** The page at the failure: Playwright's own screenshot, else the diff of a visual check, else any image. */
+function resolveScreenshotPath(attachments: Attachment[] | undefined, ctx: WalkContext): string | undefined {
+  const rank = ({ name = '' }: Attachment) => (name === 'screenshot' ? 0 : name.includes('-diff') ? 1 : 2);
+  return resolveAttachment((attachments ?? []).filter((a) => a.contentType?.startsWith('image/')).sort((a, b) => rank(a) - rank(b)), ctx);
+}
+
+function resolveAttachment(attachments: Attachment[], ctx: WalkContext): string | undefined {
+  for (const attachment of attachments) {
+    if (!attachment.path) continue;
     const p = ctx.rebase(normalizePath(attachment.path));
     const base = ctx.rootDir ?? ctx.root;
     const resolved = isAbsolutePath(p) ? p : resolvePath(base, p);
@@ -151,7 +159,7 @@ function resolveTracePath(
       if (found) return found;
       continue;
     }
-    // The report is project-controlled: only follow trace paths that stay
+    // The report is project-controlled: only follow paths that stay
     // inside the project root, so get-failure cannot be pointed at other files.
     if (!isPathInside(resolved, ctx.root)) continue;
     return resolved;
@@ -473,6 +481,7 @@ export function parseReport(
         actual: stringifyMaybe(err?.actual),
         durationMs: outcome.durationMs,
         tracePath: resolveTracePath(outcome.attachments, ctx),
+        screenshotPath: resolveScreenshotPath(outcome.attachments, ctx),
         stdout: outcome.stdout,
       });
   }

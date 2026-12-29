@@ -80,7 +80,7 @@ test('runDoctor prints JSON, exits 1 on a failure and 2 on bad arguments', async
   }
 });
 
-test('tools check warns when all tools are exposed and suggests a profile', async () => {
+test('tools check reports the small default, and warns when all tools are exposed', async () => {
   const root = tempProject();
   const home = tempProject();
   const orig = process.env.PW_MCP_TOOLS;
@@ -89,10 +89,15 @@ test('tools check warns when all tools are exposed and suggests a profile', asyn
     delete process.env.PW_MCP_TOOLS;
     const defaultCheck = toolsCheck();
     assert.equal(defaultCheck.name, 'Tools');
-    assert.equal(defaultCheck.status, 'warn');
-    assert.match(defaultCheck.detail, new RegExp(`^${total}/${total} tools exposed`));
+    assert.equal(defaultCheck.status, 'ok');
+    assert.equal(defaultCheck.fix, undefined);
+    assert.match(defaultCheck.detail, /^8 tools, auto \(default\)/);
     assert.match(defaultCheck.detail, /tokens \/ request/);
-    assert.match(defaultCheck.fix, /--tools=core/);
+
+    const allCheck = toolsCheck('all');
+    assert.equal(allCheck.status, 'warn');
+    assert.match(allCheck.detail, new RegExp(`^${total}/${total} tools exposed`));
+    assert.match(allCheck.fix, /Remove the tools setting/);
 
     const coreCheck = toolsCheck('core');
     assert.equal(coreCheck.status, 'ok');
@@ -110,10 +115,10 @@ test('tools check warns when all tools are exposed and suggests a profile', asyn
       const [, n, k] = /~([\d.]+)(k?) tokens/.exec(check.detail);
       return Number(n) * (k ? 1000 : 1);
     };
-    assert.ok(tokensOf(coreCheck) < tokensOf(defaultCheck));
+    assert.ok(tokensOf(coreCheck) < tokensOf(allCheck));
 
-    const reportAll = await runDoctorChecks(root, home, { update: { offline: true } });
-    assert.equal(byName(reportAll, 'Tools').status, 'warn');
+    const reportDefault = await runDoctorChecks(root, home, { update: { offline: true } });
+    assert.equal(byName(reportDefault, 'Tools').status, 'ok');
 
     process.env.PW_MCP_TOOLS = 'core';
     const reportCore = await runDoctorChecks(root, home, { update: { offline: true } });

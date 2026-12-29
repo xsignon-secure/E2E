@@ -95,7 +95,7 @@ test('a 2025 client still gets the initialize handshake', async () => {
 test('the real stdio binary serves both eras on one connection each', async () => {
   const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
   for (const [mode, modern] of [['auto', true], ['legacy', false]]) {
-    const transport = new StdioClientTransport({ command: process.execPath, args: [entry], stderr: 'ignore' });
+    const transport = new StdioClientTransport({ command: process.execPath, args: [entry, '--tools=all'], stderr: 'ignore' });
     const client = new Client({ name: 'protocol-stdio-test', version: '1.0.0' }, { versionNegotiation: { mode } });
     await client.connect(transport);
     try {

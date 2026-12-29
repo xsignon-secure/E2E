@@ -174,7 +174,9 @@ test('--tools=auto lists core + load-tools, and load-tools turns on a profile wi
     assert.deepEqual(new Set(first), new Set([...TOOL_PROFILES.core, 'load-tools']));
 
     const hidden = await client.request('tools/call', { name: 'inspect-page', arguments: { url: 'http://example.test' } });
-    assert.ok(hidden.error || hidden.result?.isError, 'a hidden tool cannot be called before it is loaded');
+    assert.equal(hidden.result?.isError, true, 'a hidden tool cannot be called before it is loaded');
+    assert.match(hidden.result.content[0].text, /call load-tools with load: \["inspect-page"\]/);
+    assert.match(hidden.result.content[0].text, /--tools=all/);
 
     const loaded = await client.request('tools/call', { name: 'load-tools', arguments: { load: ['inspect', 'nope'] } });
     const text = loaded.result.content[0].text;
@@ -191,6 +193,63 @@ test('--tools=auto lists core + load-tools, and load-tools turns on a profile wi
     assert.match(again.result.content[0].text, /already loaded/);
   } finally {
     client.close();
+  }
+});
+
+/** What tools/list holds for a stdio server started with these arguments. */
+async function listedOverStdio(args, tools) {
+  const previous = process.env.PW_MCP_TOOLS;
+  if (tools === undefined) delete process.env.PW_MCP_TOOLS;
+  else process.env.PW_MCP_TOOLS = tools;
+  const client = stdioClient(args);
+  if (previous === undefined) delete process.env.PW_MCP_TOOLS;
+  else process.env.PW_MCP_TOOLS = previous;
+  try {
+    await client.init();
+    return (await client.request('tools/list', {})).result.tools;
+  } finally {
+    client.close();
+  }
+}
+const namesOf = (tools) => new Set(tools.map((tool) => tool.name));
+const CORE_AND_LOADER = new Set([...TOOL_PROFILES.core, 'load-tools']);
+
+test('a stdio server with no tool setting starts with the core loop and load-tools', async () => {
+  const tools = await listedOverStdio([]);
+  assert.deepEqual(namesOf(tools), CORE_AND_LOADER);
+  const definitions = tools.map(({ name, description, inputSchema }) => ({ name, description, input_schema: inputSchema }));
+  assert.ok(JSON.stringify(definitions).length / 4 < 3000, 'under 3,000 tokens of definitions');
+});
+
+test('the triage prompt says how to load the tools the default hides', async () => {
+  const client = stdioClient(['--tools=auto']);
+  try {
+    await client.init();
+    const prompt = await client.request('prompts/get', { name: 'triage-flaky-tests' });
+    assert.match(prompt.result.messages[0].content.text, /load-tools.*\["triage"\]/);
+  } finally {
+    client.close();
+  }
+});
+
+test('a blank or misspelled tool setting falls back to the same default', async () => {
+  assert.deepEqual(namesOf(await listedOverStdio([], ' ')), CORE_AND_LOADER);
+  assert.deepEqual(namesOf(await listedOverStdio(['--tools=al'])), CORE_AND_LOADER);
+});
+
+test('--tools=all still lists every tool, without load-tools', async () => {
+  assert.deepEqual(namesOf(await listedOverStdio(['--tools=all'])), new Set(TOOL_PROFILES.all));
+});
+
+test('the HTTP bridge still lists every tool by default', async () => {
+  const previous = process.env.PW_MCP_TOOLS;
+  delete process.env.PW_MCP_TOOLS;
+  const handler = createMcpHttpHandler({ token: TOKEN, allowedHosts: [] });
+  try {
+    assert.deepEqual(namesOf((await rpc(handler, 1, 'tools/list', {})).result.tools), new Set(TOOL_PROFILES.all));
+  } finally {
+    if (previous !== undefined) process.env.PW_MCP_TOOLS = previous;
+    await handler.close().catch(() => undefined);
   }
 });
 

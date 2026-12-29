@@ -140,7 +140,7 @@ or go to **Settings → MCP → Add new MCP server** and paste the standard conf
 project only, put it in `.cursor/mcp.json`.
 
 Only fixing failing tests? [Install the core tools only](https://cursor.com/en/install-mcp?name=playwright-e2e&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsYXl3cmlnaHQtZTJlLW1jcCIsIi0tdG9vbHM9Y29yZSJdfQ==): the seven-tool fix loop
-(`--tools=core`), about 2.4k tokens of tool definitions instead of 13k.
+(`--tools=core`), without `load-tools` to add the others.
 
 </details>
 
@@ -233,8 +233,8 @@ use the local install for that.
 | Skill only, any agent | `npx skills add xsignon-secure/E2E` |
 | MCP Registry | `io.github.xsignon-secure/E2E` ([listing](https://registry.modelcontextprotocol.io/)); registry-aware clients find it there |
 | Docker | `docker run -i --rm -v "$PWD:/work" ghcr.io/xsignon-secure/playwright-e2e-mcp` (published on each release; see [Development](docs/development.md#docker)) |
-| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.18.1` (pin a release tag) |
-| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.18.1/playwright-e2e-mcp-0.18.1.tgz` |
+| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.19.0` (pin a release tag) |
+| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.19.0/playwright-e2e-mcp-0.19.0.tgz` |
 | Local checkout | `"command": "node", "args": ["/path/to/E2E/dist/index.js"]` |
 
 </details>
@@ -376,15 +376,15 @@ command for your setup. Upgrade notes for each release are on the
   API mocks (500s, empty lists, slow calls), HAR record and replay, phone and tablet presets,
   Chromium, Firefox, WebKit, Chrome and Edge.
 - **Look without changing anything:** `blockWrites` stops POST, PUT, PATCH and DELETE requests
-  from reaching a real backend, and `blockResources` skips images, fonts and trackers for faster,
+  from reaching a real backend (a GET request that changes data still gets through), and `blockResources` skips images, fonts and trackers for faster,
   private page checks. `offline: true` cuts the network after load to test offline states.
 - **Accessibility, Web Vitals and visual diffs** that return locators and ready tests, not just a score.
 
 ### 🚀 Built for agents in 2026
 
-- **Lean on context.** Start with `--tools=auto` (about 2.6k tokens of tool definitions instead of
-  13k) and the agent loads the page, audit or history tools when it needs them, or pick a
-  profile: `core`, `triage`, `inspect`, `author`.
+- **Lean on context.** The server starts with the core fix loop (about 2.6k tokens of tool
+  definitions instead of 13k) and the agent loads the page, audit or history tools when it needs
+  them. Or pick a profile: `core`, `triage`, `inspect`, `author`.
 - **Interactive test report** in MCP Apps clients (Claude, ChatGPT, Cursor): filter failures, see
   expected vs. received, re-run or "Ask to fix" in one click.
 - **Current MCP:** the stateless 2026-07-28 revision (2025 clients still work), structured results
@@ -419,7 +419,8 @@ command for your setup. Upgrade notes for each release are on the
 | `check-links` | Check **every link of a website** from one page: broken links, links that open a different page, missing `#sections`, each with the pages it is on. No browser needed |
 | `compare-visual-state` | Visual regression: screenshot before/after a change and report *what* moved and how colors shifted |
 
-With `--tools=auto`, a `load-tools` tool turns on more tools mid-session. Two **prompts**,
+The server starts with the core tools plus `load-tools`, which turns on the others mid-session
+(`--tools=all` lists everything from the start). Two **prompts**,
 `fix-failing-test` and `triage-flaky-tests`, package the main workflows as slash commands. Every
 argument and example output is in the **[tool reference](docs/tools.md)**.
 
@@ -464,7 +465,7 @@ steps:
   - uses: actions/setup-node@v6
     with: { node-version: 24 }
   - run: npm ci && npx playwright install --with-deps chromium
-  - uses: xsignon-secure/E2E@v0.18.1
+  - uses: xsignon-secure/E2E@v0.19.0
     with:
       flaky-runs: 3      # 0 skips the flaky verdict
       suggest: 2         # suggest-fix diffs for the first 2 failures
@@ -544,8 +545,9 @@ pip install pytest-playwright && playwright install chromium
 ## ⚙️ Configuration
 
 **Pick your tools.** `--tools=` (or `PW_MCP_TOOLS`) takes profiles and tool names:
-`auto` (core loop plus `load-tools`, about 2.6k tokens), `core` (the seven-tool fix loop, about
-2.4k), `triage`, `inspect`, `author`, or all twenty-one (about 13k, the default).
+`auto` (the default: core loop plus `load-tools`, about 2.6k tokens), `core` (the seven-tool fix
+loop, about 2.4k), `triage`, `inspect`, `author`, or `all` twenty-one (about 13k). Use `all` or a
+profile when your client does not show tools that are loaded later.
 
 <details>
 <summary><b>Environment variables</b></summary>
@@ -553,7 +555,7 @@ pip install pytest-playwright && playwright install chromium
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `PW_MCP_PROJECT_ROOT` | server cwd | Default project root for every tool |
-| `PW_MCP_TOOLS` | all | Which tools to expose, as tool names and/or profiles, comma separated (same as the `--tools=` flag). Profiles: `core` (run, status, failure, fix, flaky, heal guard, list), `triage` (run, status, failure, CI report, flaky, history, test audit, bisect, quarantine, heal guard, mock check, list), `inspect` (page, selector, accessibility, performance, visual, login), `author` (list, page, selector, generate, run, login, heal guard, mock check). `auto` starts with the core loop (or the tools listed with it, e.g. `auto,inspect`) plus a `load-tools` tool the agent calls to turn on more tools for the session; the client is told the tool list changed. `auto` needs a client that refreshes its tool list (Claude Code, Cursor, VS Code); over the hosted HTTP endpoint it lists every tool. All twenty tool definitions cost the model about 12.8k tokens per request and `core` about 2.4k (the full `tools/list`, with output schemas most clients do not show the model, is about 17.5k and 5.0k) |
+| `PW_MCP_TOOLS` | `auto` over stdio, `all` over HTTP | Which tools to expose, as tool names and/or profiles, comma separated (same as the `--tools=` flag). Profiles: `core` (run, status, failure, fix, flaky, heal guard, list), `triage` (run, status, failure, CI report, flaky, history, test audit, bisect, quarantine, heal guard, mock check, list), `inspect` (page, selector, accessibility, performance, visual, login), `author` (list, page, selector, generate, run, login, heal guard, mock check). `auto` starts with the core loop (or the tools listed with it, e.g. `auto,inspect`) plus a `load-tools` tool the agent calls to turn on more tools for the session; the client is told the tool list changed. `auto` needs a client that refreshes its tool list (Claude Code, Cursor, VS Code); over the hosted HTTP endpoint it lists every tool. All tool definitions cost the model about 12.8k tokens per request and `core` about 2.4k (the full `tools/list`, with output schemas most clients do not show the model, is about 17.5k and 5.0k) |
 | `PW_MCP_OUTPUT_SCHEMAS` | on | `0` leaves the output schemas out of the tool list to save context. Results still carry `structuredContent` (see [Structured results](docs/tools.md#structured-results)) |
 | `PW_MCP_RESULT_REPORT` | on | `0` leaves the Markdown report out of `structuredContent`, for a client that shows the model both the text and the structured result |
 | `PW_MCP_PROTOCOL` | both | `legacy` stops offering the stateless 2026-07-28 MCP revision, for a client that trips over it. By default 2026 clients get it and 2025 clients get the old handshake |
@@ -568,7 +570,7 @@ pip install pytest-playwright && playwright install chromium
 | `PW_MCP_CI_HOSTS` | — | Your GitHub Enterprise or self-managed GitLab hosts (comma separated) that `load-report` may send `GITHUB_TOKEN` / `GITLAB_TOKEN` to. Run URLs on any other host are refused |
 | `PW_MCP_PYTHON` | project venv, then `python3` | The Python that runs a pytest-playwright suite |
 | `PW_MCP_BLOCK_RESOURCES` | — | Default for the page tools' `blockResources`: comma separated `image`, `media`, `font`, `stylesheet`, `trackers` |
-| `PW_MCP_BLOCK_WRITES` | off | `1` makes the page tools abort POST, PUT, PATCH and DELETE requests that no mock answers (same as `blockWrites: true`), so steps run against a real environment cannot change its data |
+| `PW_MCP_BLOCK_WRITES` | off | `1` makes the page tools abort POST, PUT, PATCH and DELETE requests that no mock answers (same as `blockWrites: true`), the usual ways a step changes data. A GET request that changes data still gets through |
 | `PW_MCP_SHUFFLE_SEEDS` | random | Comma-separated seeds for `diagnose-flaky`'s `order` pass, to replay the orders a diagnosis reported |
 | `PW_MCP_LOGIN_ENV` | — | Extra environment variables `save-login` may type through `{{env:NAME}}`, comma separated. Without it only `E2E_*`, `TEST_*`, `PW_*`, `PLAYWRIGHT_*` and `LOGIN_*` are allowed |
 | `PW_MCP_HISTORY_URL` / `PW_MCP_HISTORY_TOKEN` | — | Optional: your team's [history server](history-server/README.md) (free, self-hosted) and a token from it. CI runs are uploaded with `playwright-e2e-mcp upload` (or the Action's `history-url` / `history-token` inputs) and `analyze-history` merges them with local runs. Unset (the default), nothing is ever sent anywhere. The older names `PW_MCP_PRO_KEY` / `PW_MCP_PRO_URL` still work |
@@ -616,8 +618,8 @@ re-run). Latest result for the renamed test id ([full output](bench/RESULTS.md))
 
 Tokens are characters ÷ 4 and count what the model reads (each tool's name, description and input
 schema). Tool definitions are sent with every request, so with every tool loaded they outweigh
-the saving on the work itself: use `--tools=core` when you only fix failing tests, or
-`--tools=auto` to start at 2,601 tokens and load more on request. The Playwright MCP route is a
+the saving on the work itself: the default starts at 2,601 tokens and
+loads more on request, and `--tools=core` leaves out even `load-tools`. The Playwright MCP route is a
 lower bound: it assumes the agent picks the right locator from the snapshot on the first try,
 which the server does for it here. Run 2026-12-25 with 0.16.2 and Playwright 1.66.1; re-run with
 `npm run build && node bench/token-benchmark.mjs`.
@@ -654,6 +656,10 @@ a test.
 
 ## 🆕 Recent releases
 
+- **0.19.0:** page steps can upload files, drag and drop, and answer browser dialogs;
+  `inspect-page` and `get-failure` can return a screenshot; and the server starts with 8 tools and
+  loads the rest on request, so if tools seem to be missing add `--tools=all`
+  ([notes](release-notes/v0.19.0.md)).
 - **0.18.1:** the page tools (`inspect-page`, `validate-selector` and the two audits) are no longer
   marked read-only, because their steps can click and submit; your client may ask before running
   them ([notes](release-notes/v0.18.1.md)).
