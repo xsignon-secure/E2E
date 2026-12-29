@@ -287,6 +287,26 @@ done.ondrop = (e) => { e.preventDefault(); done.append(document.getElementById('
         html(`<main>${`<section>${'<div>'.repeat(7)}<a href="#">Same</a>${'</div>'.repeat(7)}</section>`.repeat(78)}</main>`);
         return;
       }
+      // What the 0.19.0 retest on real websites found.
+      if (req.method === 'GET' && req.url === '/late-data') {
+        setTimeout(() => html(Array.from({ length: 10 }, (_, i) => `<a href="#">Video ${i}</a>`).join('')), 2000);
+        return;
+      }
+      const retest = {
+        '/shell': `<button>Guide</button><div id="r"></div><script>fetch('/late-data').then((x) => x.text()).then((t) => { document.getElementById('r').innerHTML = t; })</script>`,
+        '/endless': `<button>Guide</button><script>fetch('/never.woff2')</script>`,
+        // A second button appears between counting the matches and listing them.
+        '/race': `<button>Menu</button><script>let n = 0, s; Object.defineProperty(window, '__pwmcp', { get() { if (s && !n++) document.body.insertAdjacentHTML('beforeend', '<button>Menu</button>'); return s; }, set(v) { s = v; } });</script>`,
+        // A second button appears after the list is made; the first one is replaced.
+        '/grows': `<button>Menu</button><script>let s, done; Object.defineProperty(window, '__pwmcp', { get: () => s, set(v) { s = v; let x = []; Object.defineProperty(v, 'els', { get: () => x, set(e) { x = e; if (!done && e.length) { done = true; document.body.insertAdjacentHTML('beforeend', '<button>Menu</button>'); } } }); } });</script>`,
+        '/swap': `<main id="m"><button>Menu</button><button>Other</button></main><script>let s; Object.defineProperty(window, '__pwmcp', { get: () => s, set(v) { s = v; let x = []; Object.defineProperty(v, 'els', { get: () => x, set(e) { x = e; if (e.length > 1) document.getElementById('m').firstChild.outerHTML = '<button>Menu</button>'; } }); } });</script>`,
+        // Large and busy, so each locator check is slow.
+        '/heavy': `<main>${Array.from({ length: 120 }, (_, i) => `<div><div><a href="#${i}"><span>Product ${i}</span></a></div></div>`).join('')}<div hidden>${'<p><b>x</b><i>y</i></p>'.repeat(1500)}</div></main><script>setInterval(() => { const t = performance.now(); while (performance.now() - t < 350); }, 380);</script>`,
+      }[req.url];
+      if (req.method === 'GET' && retest) {
+        html(retest);
+        return;
+      }
       if (req.method === 'GET' && req.url === '/ads') {
         html('<h1>News</h1><img src="/never.woff2">');
         return;
@@ -806,6 +826,16 @@ async function phaseLivePage(client, origin) {
   const [revealedA, revealedB] = [shownA, shownB].map((r) => r.result.content.find((block) => block.type === 'image')?.data);
   check('a password revealed by a button stays painted over', revealedA !== undefined && revealedA === revealedB, shownA.text.slice(0, 400));
   contains('a page that never finishes loading gets the right advice', ads.text, 'waitUntil: "domcontentloaded"');
+
+  const menu = (page) => callTool(client, 'validate-selector', { url: `${origin}${page}`, selector: "getByRole('button', { name: 'Menu' })" }, 60_000);
+  const [race, grows, shell, endless, swap] = await Promise.all([menu('/race'), menu('/grows'), look('/shell'), look('/endless'), look('/swap')]);
+  check('the match count and the list come from the same moment', race.text.includes('2 matches') && /^2\. /m.test(race.text), race.text.slice(0, 500));
+  contains('a count that changes during the check is reported', grows.text, 'changed from 1 to 2');
+  check('data that a page shell fetches is waited for', shell.text.includes('11 of 11 visible') && !shell.text.includes('still loading'), shell.text.slice(0, 600));
+  contains('a page that never settles says so', endless.text, 'still loading when it was read');
+  check('an element the page replaced is not called unchecked', swap.text.includes('replaced by the page') && !swap.text.includes('unchecked'), swap.text.slice(0, 600));
+  const heavy = await look('/heavy');
+  contains('every listed locator is proven on a large, busy page', heavy.text, '80 of 121 visible interactive elements, locators verified unique)');
 
   // blockWrites: the POST is aborted before it reaches the server.
   fixtureState.orders = 0;

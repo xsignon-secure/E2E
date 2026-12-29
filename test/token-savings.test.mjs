@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { createMcpHttpHandler } from '../dist/http.js';
 import { compactJsonSchema, withCompactJsonSchema } from '../dist/utils/compact-schema.js';
-import { renderLocatorMap, renderLocatorLine } from '../dist/utils/locator-map.js';
+import { locatorCheckNote, renderLocatorMap, renderLocatorLine } from '../dist/utils/locator-map.js';
 
 const TOKEN = 'token-savings-test-token-0123456789';
 
@@ -100,6 +100,15 @@ test('the locator map shows a repeated block once and names the rest', () => {
 test('short runs are listed in full', () => {
   const links = ['A', 'B', 'C', 'D'].map((name) => ({ selector: name, tag: 'a', role: 'link', name, classes: [], attributes: {}, visible: true, locators: [role('link', name)] }));
   assert.equal(renderLocatorMap(links).length, 4);
+});
+
+test('an unproven locator says why', () => {
+  const link = (extra) => ({ selector: '#a', tag: 'a', role: 'link', name: 'A', classes: [], attributes: {}, visible: true, ...extra });
+  const line = (extra) => renderLocatorLine(link(extra), 1);
+  assert.match(line({ locators: [], noLocator: 'replaced' }), / · replaced by the page while it was read$/);
+  assert.match(line({ locators: [], noLocator: 'ambiguous' }), / · not unique$/);
+  assert.match(line({}), / · unchecked$/);
+  assert.equal(locatorCheckNote([link({ locators: [role('link', 'A')] }), link({})]), '1 locators verified unique, 1 marked below');
 });
 
 test('text and CSS alternatives are dropped, a test id alternative stays', () => {

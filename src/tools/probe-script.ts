@@ -190,18 +190,38 @@ async function installHelpersEverywhere(page) {
   }
 }
 
-// An app that draws itself with JavaScript is empty at first: give it a few
-// seconds to show a control, or text once it has loaded.
+// Requests an app may still draw from. Images, styles and fonts add no controls.
+const loading = new Set();
+function watchLoading(context) {
+  context.on('request', (request) => { if (['script', 'fetch', 'xhr'].includes(request.resourceType())) loading.add(request); });
+  for (const event of ['requestfinished', 'requestfailed']) context.on(event, (request) => loading.delete(request));
+}
+
+// An app that draws itself with JavaScript is empty at first, or only a frame
+// around content that comes later. Give it up to five seconds: until it shows
+// something, its requests are answered and no controls have been added for a moment.
 async function waitForContent(page) {
-  const left = Math.min(5000, (cfg.deadline || Infinity) - Date.now());
-  if (left <= 0) return;
+  const until = Math.min(cfg.deadline || Infinity, Date.now() + 5000);
   const shown = () => {
     const h = window.__pwmcp;
     if (!h) return true; // the page moved on
     if (Array.prototype.some.call(document.querySelectorAll('body *'), (el) => h.isMeaningful(el))) return true;
     return document.readyState === 'complete' && !!document.body && document.body.innerText.trim() !== '';
   };
-  await page.waitForFunction(shown, null, { timeout: left, polling: 100 }).catch(() => undefined);
+  if (until > Date.now()) await page.waitForFunction(shown, null, { timeout: until - Date.now(), polling: 100 }).catch(() => undefined);
+  let last = -1;
+  let since = Date.now();
+  let settled = false;
+  while (!settled && Date.now() < until) {
+    const count = await page.evaluate(() => (document.readyState === 'loading' ? -1 : document.querySelectorAll('a[href], button, input, select, textarea, [role], h1, h2, h3').length)).catch(() => -1);
+    if (count !== last || count < 0 || loading.size > 0) {
+      last = count;
+      since = Date.now();
+    }
+    settled = Date.now() - since >= 400;
+    if (!settled) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!settled) stepNotes.warnings.push('The page was still loading when it was read. If something is missing, pass waitFor with a selector it shows when ready');
   await installHelpersEverywhere(page);
 }
 
@@ -445,9 +465,8 @@ async function verifyCandidates(page, index, candidates, keep) {
     if (verified.length >= keep) break;
     try {
       const loc = resolveChain(page, chain);
-      if ((await loc.count()) !== 1) continue;
-      const same = await loc.evaluate((el, i) => el === window.__pwmcp.els[i], index);
-      if (!same) continue;
+      // One round trip: a busy page answers each of them slowly.
+      if (!await loc.evaluateAll((els, i) => els.length === 1 && els[0] === window.__pwmcp.els[i], index)) continue;
       // Skip the exact:true twin when the plain form already passed.
       const key = JSON.stringify(chain.map((c) => [c.method, (c.args || []).map((a) => {
         if (!a || typeof a !== 'object' || a.$regex) return a;
@@ -463,13 +482,46 @@ async function verifyCandidates(page, index, candidates, keep) {
 }
 
 async function attachLocators(page, elements, budget, keep) {
-  // Each check is a browser round trip: on a slow machine stop in time, and the rest is reported as unchecked.
-  const until = Math.min(cfg.deadline || Infinity, Date.now() + 15000);
-  for (let i = 0; i < elements.length; i += 1) {
-    const el = elements[i];
-    if (i < budget && Date.now() < until) el.locators = await verifyCandidates(page, i, el.candidates, keep);
-    delete el.candidates;
+  // Each check is a browser round trip, slow on a large page. One good locator
+  // for every element comes first; alternatives only when that went quickly.
+  const start = Date.now();
+  const listed = elements.slice(0, budget);
+  for (const wanted of keep > 1 ? [1, keep] : [1]) {
+    const until = Math.min(cfg.deadline || Infinity, start + (wanted === 1 ? 20000 : 5000));
+    for (let i = 0; i < listed.length && Date.now() < until; i += 1) {
+      const found = listed[i].locators;
+      if (found && !found.length) continue; // no first locator, so no alternative either
+      const locators = await verifyCandidates(page, i, listed[i].candidates, wanted);
+      if (!found || locators.length > found.length) listed[i].locators = locators;
+    }
   }
+  await checkRest(page, listed);
+  for (const el of elements) delete el.candidates;
+}
+
+// Elements without a locator so far (no time left, or nothing matched): try
+// the CSS path of all of them in one round trip, and say why one has none.
+async function checkRest(scope, listed) {
+  const open = listed.map((el, i) => i).filter((i) => !listed[i].locators || !listed[i].locators.length);
+  if (!open.length) return;
+  const answers = await scope.locator('html').first().evaluate((root, indices) => {
+    const h = window.__pwmcp;
+    // Playwright's CSS also looks inside open shadow roots, which this check does not.
+    const shadow = Array.prototype.some.call(document.querySelectorAll('*'), (el) => el.shadowRoot);
+    return indices.map((i) => {
+      const el = h.els[i];
+      if (!el || !el.isConnected) return { why: 'replaced' };
+      if (shadow) return {};
+      const css = h.uniqueSelector(el);
+      const found = document.querySelectorAll(css);
+      return found.length === 1 && found[0] === el ? { css: css } : { why: 'ambiguous' };
+    });
+  }, open, { timeout: 5000 }).catch(() => []);
+  answers.forEach((answer, k) => {
+    const el = listed[open[k]];
+    if (answer.css) el.locators = [[{ method: 'locator', args: [answer.css] }]];
+    else if (answer.why) el.noLocator = answer.why;
+  });
 }
 
 /* ---------------- page actions (reach a state before inspecting) ---------------- */
@@ -1076,6 +1128,7 @@ let serverPlaywrightVersion = '';
     if (watchHydration) await context.addInitScript(hydrationInit);
     if (cfg.viewportShotPath) await context.addInitScript(watchReveals);
     watchDialogs(context);
+    if (cfg.mode === 'inspect') watchLoading(context);
     let page = await context.newPage();
 
     // perf: count bytes per request over CDP (cross-origin sizes included)
@@ -1238,7 +1291,10 @@ let serverPlaywrightVersion = '';
     }
 
     await installHelpersEverywhere(page);
-    if (cfg.mode === 'inspect' && !cfg.selector && !cfg.snapshotHtmlPath) await waitForContent(page);
+    // A page the caller already waited for is ready.
+    const lastStep = (cfg.actions || []).slice(-1)[0];
+    const waited = cfg.waitFor || (lastStep && lastStep.type === 'wait');
+    if (cfg.mode === 'inspect' && !cfg.selector && !cfg.snapshotHtmlPath && !waited) await waitForContent(page);
     let data;
 
     if (cfg.mode === 'validate') {
@@ -1247,13 +1303,16 @@ let serverPlaywrightVersion = '';
         const loc = resolveChain(page, cfg.selectorChain);
         // A frame can load after the page does, and gets its own copy of the helpers then.
         if (splitFrameChain(cfg.selectorChain).frame.length) await loc.first().waitFor({ state: 'attached', timeout: Math.min(cfg.waitTimeout || 5000, 5000) }).catch(() => undefined);
-        data.matchCount = await loc.count();
-        data.elementCount = data.matchCount;
-        if (data.matchCount > 0) await loc.first().evaluate(installHelpers);
-        data.elements = data.matchCount === 0 ? [] : await loc.evaluateAll((els) => {
+        if (await loc.count() > 0) await loc.first().evaluate(installHelpers, null, { timeout: 5000 }).catch(() => undefined);
+        // Count and list in one go: the page can change between two calls.
+        const found = await loc.evaluateAll((els) => {
+          if (!els.length) return { count: 0, elements: [] };
           window.__pwmcp.els = els.slice(0, 5);
-          return window.__pwmcp.els.map((el) => window.__pwmcp.describe(el));
+          return { count: els.length, elements: window.__pwmcp.els.map((el) => window.__pwmcp.describe(el)) };
         });
+        data.matchCount = found.count;
+        data.elementCount = found.count;
+        data.elements = found.elements;
       } catch (err) {
         const message = err && err.message ? err.message : String(err);
         if (classifyError(message).kind === 'INVALID_INPUT' || /Unsupported locator/.test(message)) {
@@ -1270,6 +1329,8 @@ let serverPlaywrightVersion = '';
         if (parts.frame.length) {
           for (const el of data.elements) if (el.locators) el.locators = el.locators.map((chain) => parts.frame.concat(chain));
         }
+        const now = await resolveChain(page, cfg.selectorChain).count().catch(() => data.matchCount);
+        if (now !== data.matchCount) stepNotes.warnings.push('The number of matches changed from ' + data.matchCount + ' to ' + now + ' during this check: the page is still changing. Pass waitFor, or end actions with a wait step, and check again');
       }
     } else if (cfg.mode === 'a11y') {
       // axe-core is evaluated in the page itself (not a script tag), so a
