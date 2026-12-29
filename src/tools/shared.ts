@@ -497,7 +497,7 @@ export const pageStateShape = {
   blockWrites: z
     .boolean()
     .optional()
-    .describe('Abort POST/PUT/PATCH/DELETE requests no mock answers, so steps cannot change real data (default: PW_MCP_BLOCK_WRITES)'),
+    .describe('Abort POST/PUT/PATCH/DELETE requests no mock answers, the usual ways to change data (default: PW_MCP_BLOCK_WRITES)'),
   blockResources: z
     .array(z.enum(['image', 'media', 'font', 'stylesheet', 'trackers']))
     .max(5)
@@ -914,7 +914,9 @@ export async function resolvePageState(
         continue;
       }
       if (action.type === 'dialog') {
-        const answer = action.value?.trim() ?? '';
+        // Spaces inside the prompt text belong to it.
+        const given = action.value?.trimStart() ?? '';
+        const answer = given.startsWith('accept:') ? given : given.trim();
         if (!/^(accept|dismiss)$|^accept:/.test(answer)) {
           throw new PlaywrightMcpError(`${step}: value must be accept, dismiss or accept:<prompt text>`, 'INVALID_INPUT', {
             hint: 'Put the dialog step before the step that opens the dialog.',
@@ -1045,8 +1047,8 @@ export interface BrowserScriptConfig extends Omit<ResolvedPageState, never> {
   /** inspect: also save a JPEG of the viewport here, under maxShotBytes. */
   viewportShotPath?: string;
   maxShotBytes?: number;
-  /** inspect: when the viewport screenshot must be done (epoch ms), so it never uses up the call. */
-  shotDeadline?: number;
+  /** inspect: when optional work (locator checks, the screenshot) must stop (epoch ms), so it never uses up the call. */
+  deadline?: number;
   /** Capture the full scrollable page (mode: 'screenshot'). */
   fullPage?: boolean;
   /** a11y: path of axe.min.js, the axe tags to run, and nodes kept per rule. */

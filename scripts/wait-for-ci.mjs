@@ -43,13 +43,14 @@ export function evaluateChecks(runs, required) {
     else if (newest.conclusion !== 'success') failed.push(name);
   }
   const state = failed.length > 0 ? 'failed' : running || missing.length > 0 ? 'pending' : 'passed';
-  return { state, failed, missing };
+  return { state, failed, missing, running };
 }
 
 /** Polls until the checks pass, one fails, or time runs out. A temporary API error only costs one poll. */
 export async function waitForChecks({ required, fetchRuns, sleep, now, log }) {
   const start = now();
   let lastError;
+  let absent = [];
   let waitingFor = required;
   for (;;) {
     let seen;
@@ -60,6 +61,8 @@ export async function waitForChecks({ required, fetchRuns, sleep, now, log }) {
       if (result.state === 'passed') return { ok: true, message: `All ${required.length} required checks passed.` };
       if (result.state === 'failed') return { ok: false, message: `CI did not pass: ${result.failed.join(', ')}. Re-run that CI job, then re-run this workflow.` };
       seen = result.missing.length < required.length;
+      // Other checks finished and these never showed up: renamed, or older than the check.
+      absent = result.running ? [] : result.missing;
       waitingFor = required.filter((name) => evaluateChecks(runs, [name]).state === 'pending');
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -67,6 +70,9 @@ export async function waitForChecks({ required, fetchRuns, sleep, now, log }) {
     }
     const waited = now() - start;
     if (seen === false && waited >= APPEAR_MS) return { ok: false, message: 'no CI run found for this commit. Tag a commit that CI ran on (a merge to main).' };
+    if (seen && !lastError && absent.length > 0 && waited >= APPEAR_MS) {
+      return { ok: false, message: `CI finished, but has no check called: ${absent.join(', ')}. Update REQUIRED_CHECKS if the job was renamed.` };
+    }
     if (waited >= TOTAL_MS) {
       return { ok: false, message: lastError ? `could not read the checks: ${lastError}` : `still waiting for: ${waitingFor.join(', ')}. Re-run this workflow once CI is done.` };
     }
@@ -76,11 +82,11 @@ export async function waitForChecks({ required, fetchRuns, sleep, now, log }) {
 }
 
 /** Every check run GitHub Actions made for a commit. */
-async function fetchCheckRuns(repo, ref, token) {
+export async function fetchCheckRuns(repo, ref, token, request = fetch) {
   const api = process.env.GITHUB_API_URL ?? 'https://api.github.com';
   const runs = [];
   for (let page = 1; ; page += 1) {
-    const response = await fetch(`${api}/repos/${repo}/commits/${ref}/check-runs?per_page=100&page=${page}`, {
+    const response = await request(`${api}/repos/${repo}/commits/${ref}/check-runs?per_page=100&page=${page}`, {
       headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(20_000),
     });

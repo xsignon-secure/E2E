@@ -174,7 +174,9 @@ test('--tools=auto lists core + load-tools, and load-tools turns on a profile wi
     assert.deepEqual(new Set(first), new Set([...TOOL_PROFILES.core, 'load-tools']));
 
     const hidden = await client.request('tools/call', { name: 'inspect-page', arguments: { url: 'http://example.test' } });
-    assert.ok(hidden.error || hidden.result?.isError, 'a hidden tool cannot be called before it is loaded');
+    assert.equal(hidden.result?.isError, true, 'a hidden tool cannot be called before it is loaded');
+    assert.match(hidden.result.content[0].text, /call load-tools with load: \["inspect-page"\]/);
+    assert.match(hidden.result.content[0].text, /--tools=all/);
 
     const loaded = await client.request('tools/call', { name: 'load-tools', arguments: { load: ['inspect', 'nope'] } });
     const text = loaded.result.content[0].text;

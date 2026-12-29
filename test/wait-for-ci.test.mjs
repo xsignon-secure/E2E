@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { evaluateChecks, REQUIRED_CHECKS, waitForChecks } from '../scripts/wait-for-ci.mjs';
+import { evaluateChecks, fetchCheckRuns, REQUIRED_CHECKS, waitForChecks } from '../scripts/wait-for-ci.mjs';
 
 const T1 = '2026-12-28T10:00:00Z';
 const T2 = '2026-12-28T11:00:00Z';
@@ -32,7 +32,7 @@ test('a re-run still waiting for a runner replaces the old result', () => {
 });
 
 test('a check that has not appeared is pending and missing', () => {
-  assert.deepEqual(evaluateChecks([], ['a']), { state: 'pending', failed: [], missing: ['a'] });
+  assert.deepEqual(evaluateChecks([], ['a']), { state: 'pending', failed: [], missing: ['a'], running: false });
 });
 
 test('a check still running is pending', () => {
@@ -87,6 +87,27 @@ test('a commit CI never ran on fails after five minutes', async () => {
   assert.equal(p.minutes(), 5);
 });
 
+test('a required check that never appears fails after five minutes once nothing runs, and is named', async () => {
+  const p = polling([[run('a', 'completed', 'success', T1)]]);
+  const result = await waitForChecks({ ...p.options, required: ['a', 'b'] });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /no check called: b/);
+  assert.equal(p.minutes(), 5);
+});
+
+test('a missing check is waited for while another still runs', async () => {
+  const p = polling([...Array(20).fill([run('a', 'in_progress', null, T1)]), [run('a', 'completed', 'success', T1), run('b', 'completed', 'success', T1)]]);
+  assert.equal((await waitForChecks({ ...p.options, required: ['a', 'b'] })).ok, true);
+});
+
+test('answers that will not change stop the gate; the rest are retried', async () => {
+  const answer = (status) => async () => new Response('{"check_runs":[]}', { status });
+  for (const [status, permanent] of [[401, true], [404, true], [422, true], [403, false], [429, false], [500, false], [502, false]]) {
+    await assert.rejects(fetchCheckRuns('o/r', 'sha', 't', answer(status)), (err) => err.permanent === permanent && err.message.includes(String(status)), String(status));
+  }
+  assert.deepEqual(await fetchCheckRuns('o/r', 'sha', 't', answer(200)), []);
+});
+
 test('an API that never answers is not reported as a missing CI run', async () => {
   const p = polling([new Error('GitHub answered 403')]);
   const result = await waitForChecks(p.options);
@@ -119,6 +140,12 @@ test('the required checks are jobs that ci.yml defines', () => {
   ]);
   assert.match(ci, /name: test \(\$\{\{ matrix\.os \}\}, node \$\{\{ matrix\.node \}\}\)/);
   assert.match(ci, /name: e2e \(\$\{\{ matrix\.os \}\}\)/);
+  // The names only exist while the matrix holds these values.
+  const job = (name) => ci.slice(ci.indexOf(`\n  ${name}:\n`) + 1).split(/\n(?= {2}[\w-]+:\n)/)[0];
+  const list = (name, key) => new RegExp(`\\n +${key}: \\[(.+)\\]`).exec(job(name))[1].split(', ');
+  for (const os of ['ubuntu-latest', 'windows-latest', 'macos-latest']) assert.ok(list('test', 'os').includes(os), `test ${os}`);
+  assert.ok(list('test', 'node').includes('22'));
+  for (const os of ['ubuntu-latest', 'windows-latest']) assert.ok(list('e2e', 'os').includes(os), `e2e ${os}`);
 });
 
 test('every publish workflow waits for the gate', () => {

@@ -376,7 +376,7 @@ command for your setup. Upgrade notes for each release are on the
   API mocks (500s, empty lists, slow calls), HAR record and replay, phone and tablet presets,
   Chromium, Firefox, WebKit, Chrome and Edge.
 - **Look without changing anything:** `blockWrites` stops POST, PUT, PATCH and DELETE requests
-  from reaching a real backend, and `blockResources` skips images, fonts and trackers for faster,
+  from reaching a real backend (a GET request that changes data still gets through), and `blockResources` skips images, fonts and trackers for faster,
   private page checks. `offline: true` cuts the network after load to test offline states.
 - **Accessibility, Web Vitals and visual diffs** that return locators and ready tests, not just a score.
 
@@ -570,7 +570,7 @@ profile when your client does not show tools that are loaded later.
 | `PW_MCP_CI_HOSTS` | — | Your GitHub Enterprise or self-managed GitLab hosts (comma separated) that `load-report` may send `GITHUB_TOKEN` / `GITLAB_TOKEN` to. Run URLs on any other host are refused |
 | `PW_MCP_PYTHON` | project venv, then `python3` | The Python that runs a pytest-playwright suite |
 | `PW_MCP_BLOCK_RESOURCES` | — | Default for the page tools' `blockResources`: comma separated `image`, `media`, `font`, `stylesheet`, `trackers` |
-| `PW_MCP_BLOCK_WRITES` | off | `1` makes the page tools abort POST, PUT, PATCH and DELETE requests that no mock answers (same as `blockWrites: true`), so steps run against a real environment cannot change its data |
+| `PW_MCP_BLOCK_WRITES` | off | `1` makes the page tools abort POST, PUT, PATCH and DELETE requests that no mock answers (same as `blockWrites: true`), the usual ways a step changes data. A GET request that changes data still gets through |
 | `PW_MCP_SHUFFLE_SEEDS` | random | Comma-separated seeds for `diagnose-flaky`'s `order` pass, to replay the orders a diagnosis reported |
 | `PW_MCP_LOGIN_ENV` | — | Extra environment variables `save-login` may type through `{{env:NAME}}`, comma separated. Without it only `E2E_*`, `TEST_*`, `PW_*`, `PLAYWRIGHT_*` and `LOGIN_*` are allowed |
 | `PW_MCP_HISTORY_URL` / `PW_MCP_HISTORY_TOKEN` | — | Optional: your team's [history server](history-server/README.md) (free, self-hosted) and a token from it. CI runs are uploaded with `playwright-e2e-mcp upload` (or the Action's `history-url` / `history-token` inputs) and `analyze-history` merges them with local runs. Unset (the default), nothing is ever sent anywhere. The older names `PW_MCP_PRO_KEY` / `PW_MCP_PRO_URL` still work |

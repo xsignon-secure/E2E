@@ -106,6 +106,28 @@ test('get-failure leaves out a file that is not an image, is too large or is out
   }
 });
 
+test('get-failure leaves out a picture too tall for AI services', async () => {
+  const sized = (width, height) => {
+    const data = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(16)]);
+    data.writeUInt32BE(width, 16);
+    data.writeUInt32BE(height, 20);
+    return data;
+  };
+  // SOI, an APP0 segment to skip, then SOF0 with height and width.
+  const jpeg = (width, height) => {
+    const data = Buffer.from('ffd8ffe00004000affc0001108000000000301', 'hex');
+    data.writeUInt16BE(height, 13);
+    data.writeUInt16BE(width, 15);
+    return data;
+  };
+  const root = tempRoot();
+  for (const [data, blocks] of [[sized(1280, 20466), 1], [sized(1280, 8000), 2], [jpeg(1280, 9000), 1], [jpeg(1280, 720), 2]]) {
+    const result = await failureWith(root, [{ name: 'screenshot', path: png(root, 'shot.png', data), contentType: 'image/png' }]);
+    assert.equal(result.content.length, blocks);
+    if (blocks === 1) assert.match(result.content[0].text, /over 8000 pixels/);
+  }
+});
+
 test('an endpoint without a token does not hand out screenshots', async () => {
   const root = tempRoot();
   const result = await failureWith(root, [{ name: 'screenshot', path: png(root), contentType: 'image/png' }], { screenshot: true }, { restricted: true });

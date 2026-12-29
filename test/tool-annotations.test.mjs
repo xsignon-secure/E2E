@@ -33,8 +33,8 @@ test('no tool that takes page steps claims to be read-only', () => {
   for (const tool of withSteps) assert.equal(tool.annotations.readOnlyHint, false, tool.name);
 });
 
-test('the four page tools say their steps can change data and are not repeatable', () => {
-  for (const name of ['inspect-page', 'validate-selector', 'audit-accessibility', 'audit-performance']) {
+test('every tool that takes page steps says its steps can change data and are not repeatable', () => {
+  for (const name of ['inspect-page', 'validate-selector', 'audit-accessibility', 'audit-performance', 'compare-visual-state', 'save-login']) {
     const { title, ...hints } = byName(name).annotations;
     assert.deepEqual(hints, { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, name);
   }

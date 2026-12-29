@@ -38,7 +38,7 @@ import {
   toolText,
 } from './shared.js';
 import type { BrowserScriptData } from './shared.js';
-import { renderLocatorMap } from '../utils/locator-map.js';
+import { locatorCheckNote, renderLocatorMap } from '../utils/locator-map.js';
 import { assertUrlAllowed } from '../utils/url-policy.js';
 
 const inspectPageInput = z.object({
@@ -124,6 +124,9 @@ function renderElement(element: ElementInfo, position: number): string {
   return lines.join('\n');
 }
 
+const NOTHING_YET =
+  '> The content may appear later or only after a step: pass `waitFor` with a selector it shows when ready, or `actions` to reach it.';
+
 /** The captured viewport as an image block, with a copy on disk where the project is ours to write to. */
 async function pageScreenshot(
   bytes: Buffer | undefined,
@@ -159,7 +162,7 @@ export const inspectPageTool = {
           projectRoot: root,
           url,
           view,
-          ...(shotPath ? { viewportShotPath: shotPath, maxShotBytes: MAX_IMAGE_BYTES, shotDeadline: Date.now() + timeoutMs - 2_000 } : {}),
+          ...(shotPath ? { viewportShotPath: shotPath, maxShotBytes: MAX_IMAGE_BYTES } : {}),
           selector: args.selector,
           waitFor: args.waitFor,
           waitUntil: args.waitUntil,
@@ -168,6 +171,7 @@ export const inspectPageTool = {
           gotoTimeout: Math.max(5_000, timeoutMs - 5_000),
           waitTimeout: Math.min(10_000, Math.max(3_000, timeoutMs - 5_000)),
           startedAt: Date.now(),
+          deadline: Date.now() + timeoutMs - 2_000,
         },
         { timeoutMs, signal: ctx.signal },
       );
@@ -238,6 +242,10 @@ export const inspectPageTool = {
           '```',
           '',
         );
+        if (data.ariaSnapshot.trim() === '') {
+          lines.push(NOTHING_YET);
+          return respond();
+        }
         if (!data.ariaTruncated) {
           lines.push(
             '### Assertion',
@@ -255,11 +263,11 @@ export const inspectPageTool = {
       const heading = args.selector
         ? `### Matches for \`${args.selector}\` (${data.matchCount})`
         : view === 'locators'
-          ? `### Locator map (${data.elements.length} of ${data.matchCount} visible interactive elements, locators verified unique)`
+          ? `### Locator map (${data.elements.length} of ${data.matchCount} visible interactive elements, ${locatorCheckNote(data.elements)})`
           : `### DOM sample (first ${data.elements.length} of ${data.elementCount} elements)`;
       lines.push(heading, '');
       if (data.elements.length === 0) {
-        lines.push('_No elements matched._', '');
+        lines.push('_No elements matched._', '', NOTHING_YET, '');
       } else if (view === 'locators') {
         lines.push(...renderLocatorMap(data.elements));
         lines.push('');

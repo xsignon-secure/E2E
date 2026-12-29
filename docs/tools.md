@@ -81,16 +81,17 @@ refused by name and by content, so a page cannot easily talk the agent into send
 such as a password in a plain text file, are not recognized. Not available on the hosted endpoint.
 
 **See the page** (0.19.0+): `inspect-page` with `"screenshot": true` also returns the visible page as an image, after
-the steps. Password and one-time-code fields are painted black. The picture is left out, with a note, when it is
+the steps. Password and one-time-code fields are painted black, also after a "show password" button. The picture is left out, with a note, when it is
 over 1 MB, and a copy goes to `.playwright-e2e-mcp/screens/` (git-ignored, newest 20). `get-failure` takes
-`"screenshot": true` too and returns the one Playwright saved (`use: { screenshot: 'only-on-failure' }`). Off by
+`"screenshot": true` too and returns the one Playwright saved (`use: { screenshot: 'only-on-failure' }`), unless it is over 1 MB or 8000 pixels long. Off by
 default, because an image costs tokens.
 
 **Drag and drop** (0.19.0+): `{ "type": "drag", "locator": "getByText('Card')", "to": "getByTestId('done')" }`.
 
 **Browser dialogs** (`alert`, `confirm`, `prompt`; 0.19.0+): `{ "type": "dialog", "value": "accept" }`, `"dismiss"` or
 `"accept:Ann"` to type into a prompt. It answers the next dialog, so put it **before** the step that
-opens one; each dialog needs its own step. A dialog without one is dismissed and the result says so.
+opens one. One step can open several dialogs, but only the first can be answered; the others are dismissed and
+the result says so. An `alert` needs no step. In `save-login`, the text after `accept:` may hold `{{env:NAME}}`.
 
 Mocks make states that are hard to reach easy to inspect, audit or measure: the error
 banner after a 500, the empty list, the spinner of a slow API, the page without a

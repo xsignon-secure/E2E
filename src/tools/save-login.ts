@@ -39,7 +39,7 @@ const saveLoginInput = z.object({
     .max(20)
     .optional()
     .describe(
-      "Login steps. In fill values write {{env:E2E_PASSWORD}} for a secret from the environment and {{totp}} for an authenticator code, never the secret itself. End with a 'wait' on something only signed-in users see",
+      "Login steps. In fill values and dialog answers write {{env:E2E_PASSWORD}} for a secret from the environment and {{totp}} for an authenticator code, never the secret itself. End with a 'wait' on something only signed-in users see",
     ),
   verify: z
     .object({
@@ -70,6 +70,8 @@ const saveLoginInput = z.object({
 export type SaveLoginInput = z.infer<typeof saveLoginInput>;
 export const saveLoginSchema = saveLoginInput;
 
+/** Steps whose value may hold {{env:…}} or {{totp}}: typed text and the answer to a prompt. */
+const TAKES_SECRETS = new Set(['fill', 'dialog']);
 const ENV_TOKEN_RE = /\{\{\s*env:([A-Za-z0-9_]+)\s*\}\}/g;
 const TOTP_TOKEN_RE = /\{\{\s*totp\s*\}\}/;
 
@@ -91,7 +93,7 @@ export function loginEnvAllowed(name: string): boolean {
 export function resolveLoginValues(actions: SaveLoginInput['actions']): Record<string, string> {
   const names = new Set<string>();
   for (const action of actions ?? []) {
-    if (action.type !== 'fill' || !action.value) continue;
+    if (!TAKES_SECRETS.has(action.type) || !action.value) continue;
     for (const match of action.value.matchAll(ENV_TOKEN_RE)) names.add(match[1]);
   }
   const values: Record<string, string> = {};
@@ -242,7 +244,7 @@ export const saveLoginTool = {
       const env: Record<string, string> = {};
       const values = resolveLoginValues(args.actions);
       if (Object.keys(values).length > 0) env.PW_MCP_FILL_VALUES = JSON.stringify(values);
-      const wantsTotp = args.actions.some((a) => a.type === 'fill' && TOTP_TOKEN_RE.test(a.value ?? ''));
+      const wantsTotp = args.actions.some((a) => TAKES_SECRETS.has(a.type) && TOTP_TOKEN_RE.test(a.value ?? ''));
       if (wantsTotp) {
         const name = args.totpSecretEnv;
         if (!name) throw new PlaywrightMcpError('{{totp}} needs totpSecretEnv', 'INVALID_INPUT', { hint: 'Name the environment variable that holds the authenticator secret, e.g. E2E_TOTP_SECRET.' });

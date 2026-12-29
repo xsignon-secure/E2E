@@ -269,6 +269,40 @@ done.ondrop = (e) => { e.preventDefault(); done.append(document.getElementById('
         html(`<style>@font-face { font-family: Stuck; src: url(/never.woff2); } button { font-family: Stuck; }</style><button>Pay now</button>`);
         return;
       }
+      // Shapes that broke on real websites: late frames, late content, look-alike rows, endless ads.
+      const late = { '/late-frames': '<frameset><frame name="top" src="/late-middle"></frameset>', '/late-middle': '<frameset><frame name="mid" src="/late-inner"></frameset>', '/late-inner': '<div id="content">MIDDLE</div>' }[req.url];
+      if (req.method === 'GET' && late) {
+        setTimeout(() => html(late), req.url === '/late-frames' ? 0 : 400);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/late-app') {
+        html(`<div id="r"></div><script>setTimeout(() => { document.getElementById('r').innerHTML = '<button>Ready</button>'; }, 1500)</script>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/blank') {
+        html('<div></div>');
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/look-alikes') {
+        html(`<main>${`<section>${'<div>'.repeat(7)}<a href="#">Same</a>${'</div>'.repeat(7)}</section>`.repeat(78)}</main>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/ads') {
+        html('<h1>News</h1><img src="/never.woff2">');
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/chain') {
+        html(`<button onclick="if (confirm('Delete?')) alert('Deleted!')">Delete</button><button onclick="if (confirm('Sure?')) confirm('Really?')">Twice</button>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/reveal') {
+        html(`<label>Password <input id="p" type="password"></label><button onclick="document.getElementById('p').type = 'text'">Show</button>`);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/ask') {
+        html(`<button onclick="document.cookie = 'who=' + prompt('Code?') + ';path=/'">Log in</button>`);
+        return;
+      }
       if (req.method === 'GET' && req.url === '/secret') {
         html(`<h1>Sign in</h1><label>Password <input type="password"></label><iframe srcdoc="<label>PIN <input type='password'></label>"></iframe>`);
         return;
@@ -745,6 +779,34 @@ async function phaseLivePage(client, origin) {
   const walkedDialog = await callTool(client, 'generate-e2e-test', { description: 'delete card', pageUrl: `${origin}/board`, steps: [press('Delete')], write: false }, 60_000);
   contains('walk: an unanswered dialog is reported', walkedDialog.text, 'A dialog ("Delete the card?") was dismissed');
 
+  // What real websites did in the field test.
+  const look = (page, args = {}) => callTool(client, 'inspect-page', { url: `${origin}${page}`, ...args }, 60_000);
+  const reveal = (value) => look('/reveal', { screenshot: true, actions: [{ type: 'fill', locator: "getByLabel('Password')", value }, press('Show')] });
+  const [lateFrame, lateApp, blank, twins] = await Promise.all([
+    callTool(client, 'validate-selector', { url: `${origin}/late-frames`, selector: `frameLocator('frame[name="top"]').frameLocator('frame[name="mid"]').locator('#content')` }, 60_000),
+    look('/late-app'),
+    look('/blank'),
+    look('/look-alikes', { selector: 'a' }),
+  ]);
+  contains('validate-selector waits for a frame that loads late', lateFrame.text, '1 match');
+  contains('content an app draws late is waited for', lateApp.text, "getByRole('button', { name: 'Ready' })");
+  contains('an empty page says what to pass', blank.text, 'pass `waitFor`');
+  const rows = [...twins.text.matchAll(/locator: `([^`]+)`/g)].map((m) => m[1]);
+  check('look-alike rows each get their own locator', rows.length > 10 && new Set(rows).size === rows.length, rows.slice(0, 5).join('\n'));
+  const answered = (name) => look('/chain', { actions: [{ type: 'dialog', value: 'accept' }, press(name)] });
+  const [thenAlert, thenConfirm, shownA, shownB, ads] = await Promise.all([
+    answered('Delete'),
+    answered('Twice'),
+    reveal('a'),
+    reveal('much-longer-secret'),
+    callTool(client, 'audit-performance', { url: `${origin}/ads`, timeoutMs: 12_000 }, 60_000),
+  ]);
+  check('an alert after an answered confirm is only reported', thenAlert.text.includes('An alert ("Deleted!") opened') && !thenAlert.text.includes('put a dialog step'), thenAlert.text.slice(0, 500));
+  contains('a second dialog from one step is explained', thenConfirm.text, 'only the first can be answered');
+  const [revealedA, revealedB] = [shownA, shownB].map((r) => r.result.content.find((block) => block.type === 'image')?.data);
+  check('a password revealed by a button stays painted over', revealedA !== undefined && revealedA === revealedB, shownA.text.slice(0, 400));
+  contains('a page that never finishes loading gets the right advice', ads.text, 'waitUntil: "domcontentloaded"');
+
   // blockWrites: the POST is aborted before it reaches the server.
   fixtureState.orders = 0;
   const blocked = await callTool(client, 'inspect-page', { url: `${origin}/order`, blockWrites: true, actions: [{ type: 'click', locator: '#place' }, { type: 'wait', locator: "getByText('blocked')" }], view: 'locators' }, 60_000);
@@ -786,6 +848,11 @@ async function phaseLivePage(client, origin) {
     badLogin.result.structuredContent?.valid === false && badLogin.text.includes('LOGIN FAILED') && !existsSync(path.join(fixtureRoot, 'playwright', '.auth', 'wrong.json')),
     badLogin.text.slice(0, 400),
   );
+  await callTool(client, 'save-login', { url: `${origin}/ask`, name: 'ask', actions: [{ type: 'dialog', value: 'accept:{{env:E2E_PASSWORD}}' }, { type: 'click', locator: "getByRole('button', { name: 'Log in' })" }] }, 60_000);
+  const askPath = path.join(fixtureRoot, 'playwright', '.auth', 'ask.json');
+  check('a secret from the environment answers a login prompt', existsSync(askPath) && readFileSync(askPath, 'utf8').includes(LOGIN_PASSWORD), 'the cookie does not hold the value');
+  rmSync(askPath, { force: true });
+
   const blockedEnv = await callTool(client, 'save-login', { url: `${origin}/signin`, actions: [{ type: 'fill', locator: "getByLabel('Email')", value: '{{env:HOME}}' }], name: 'leak' }, 60_000);
   check('save-login refuses environment variables outside the test-login allowlist', blockedEnv.isError && blockedEnv.text.includes('HOME'), blockedEnv.text.slice(0, 300));
 

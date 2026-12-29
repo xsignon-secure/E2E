@@ -101,6 +101,12 @@ for (const [name, data] of [
   });
 }
 
+for (const name of ['server.pem::$DATA', 'id_rsa.', 'server.pem ', '.env::$DATA']) {
+  test(`other Windows spellings of a refused file are refused too: ${JSON.stringify(name)}`, async () => {
+    await assert.rejects(resolveUploadFiles([name], root), /Not uploading/);
+  });
+}
+
 test('drag needs both ends and is written into specs', async () => {
   const [drag] = await resolve([{ type: 'drag', locator: "getByText('Card')", to: "getByTestId('done')" }]);
   assert.equal(drag.label, "drag getByText('Card') to getByTestId('done')");
@@ -117,6 +123,8 @@ test('dialog answers are checked and written into specs', async () => {
   assert.equal(stepCode(await dialog('dismiss')), "page.once('dialog', (dialog) => dialog.dismiss());");
   assert.equal(pythonStepCode(await dialog('dismiss')), 'page.once("dialog", lambda dialog: dialog.dismiss())');
   assert.equal(pythonStepCode(await dialog('accept:Ann')), 'page.once("dialog", lambda dialog: dialog.accept("Ann"))');
+  assert.equal((await dialog('accept: Ann ')).value, 'accept: Ann ', 'spaces in the prompt text are kept');
+  assert.equal((await dialog(' accept ')).value, 'accept');
   assert.equal((await dialog('accept:s3cret')).label, 'dialog accept with text', 'the prompt text is not echoed');
   for (const value of ['maybe', undefined, 'accepted']) {
     await assert.rejects(resolve([{ type: 'dialog', value }]), /accept, dismiss or accept:/);

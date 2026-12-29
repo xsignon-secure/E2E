@@ -71,6 +71,9 @@ function classifyError(message) {
     return { kind: 'SERVER_NOT_RUNNING', hint: 'The URL is not reachable. Start your dev server (e.g. npm run dev / npm start) and retry.' };
   }
   if (/Timeout \d+ms exceeded|timed out/i.test(m)) {
+    if (/waiting until "(load|networkidle)"/.test(m)) {
+      return { kind: 'TIMEOUT', hint: 'Ads, trackers or streams can keep a page from ever finishing its load: pass waitUntil: "domcontentloaded". If the page is only slow, raise timeoutMs.' };
+    }
     return { kind: 'TIMEOUT', hint: 'Raise timeoutMs, or make the page load faster.' };
   }
   if (/Target closed|browser has been closed|browser has crashed|Page crashed/i.test(m)) {
@@ -187,6 +190,21 @@ async function installHelpersEverywhere(page) {
   }
 }
 
+// An app that draws itself with JavaScript is empty at first: give it a few
+// seconds to show a control, or text once it has loaded.
+async function waitForContent(page) {
+  const left = Math.min(5000, (cfg.deadline || Infinity) - Date.now());
+  if (left <= 0) return;
+  const shown = () => {
+    const h = window.__pwmcp;
+    if (!h) return true; // the page moved on
+    if (Array.prototype.some.call(document.querySelectorAll('body *'), (el) => h.isMeaningful(el))) return true;
+    return document.readyState === 'complete' && !!document.body && document.body.innerText.trim() !== '';
+  };
+  await page.waitForFunction(shown, null, { timeout: left, polling: 100 }).catch(() => undefined);
+  await installHelpersEverywhere(page);
+}
+
 // Playwright's call log, the lines after "Call log:", trimmed to the last few.
 function callLogOf(message) {
   const at = message.indexOf('Call log:');
@@ -216,7 +234,8 @@ function installHelpers() {
     }
     const parts = [];
     let node = el;
-    while (node && node.nodeType === 1 && parts.length < 6) {
+    // As short as is unique; repeated deep blocks need more than a few steps.
+    while (node && node.nodeType === 1 && parts.length < 30) {
       if (node === document.documentElement) { parts.unshift('html'); break; }
       let part = node.tagName.toLowerCase();
       const parent = node.parentElement;
@@ -444,9 +463,11 @@ async function verifyCandidates(page, index, candidates, keep) {
 }
 
 async function attachLocators(page, elements, budget, keep) {
+  // Each check is a browser round trip: on a slow machine stop in time, and the rest is reported as unchecked.
+  const until = Math.min(cfg.deadline || Infinity, Date.now() + 15000);
   for (let i = 0; i < elements.length; i += 1) {
     const el = elements[i];
-    if (i < budget) el.locators = await verifyCandidates(page, i, el.candidates, keep);
+    if (i < budget && Date.now() < until) el.locators = await verifyCandidates(page, i, el.candidates, keep);
     delete el.candidates;
   }
 }
@@ -535,7 +556,7 @@ const stepNotes = { choosers: [], warnings: [] };
 
 // The answer a dialog step armed for the next dialog, and how many dialogs
 // were dismissed because none was.
-const dialogs = { armed: null, unanswered: 0, stepsRunning: false };
+const dialogs = { armed: null, unanswered: 0, stepsRunning: false, step: -1, answeredIn: -1 };
 
 function watchDialogs(context) {
   context.on('dialog', (dialog) => {
@@ -544,14 +565,18 @@ function watchDialogs(context) {
     const answer = dialogs.armed;
     dialogs.armed = null;
     if (answer !== null) {
+      dialogs.answeredIn = dialogs.step;
       const done = answer === 'dismiss' ? dialog.dismiss() : answer === 'accept' ? dialog.accept() : dialog.accept(answer.slice('accept:'.length));
       return void done.catch(() => undefined);
     }
     dialogs.unanswered += 1;
     if (dialogs.unanswered <= 5) {
-      stepNotes.warnings.push('A dialog ("' + String(dialog.message()).replace(/\s+/g, ' ').slice(0, 200) + '") ' + (dialogs.stepsRunning
-        ? 'was dismissed; put a dialog step before the step that opens it'
-        : 'opened while the page loaded and was dismissed'));
+      const text = '("' + String(dialog.message()).replace(/\s+/g, ' ').slice(0, 200) + '") ';
+      // An alert has one button, so there is nothing to answer.
+      stepNotes.warnings.push(dialog.type() === 'alert' ? 'An alert ' + text + 'opened and was closed'
+        : 'A dialog ' + text + (!dialogs.stepsRunning ? 'opened while the page loaded and was dismissed'
+          : dialogs.answeredIn === dialogs.step ? 'was dismissed: it was the second one from the same step, and only the first can be answered'
+            : 'was dismissed; put a dialog step before the step that opens it'));
     }
     dialog.dismiss().catch(() => undefined);
   });
@@ -579,15 +604,38 @@ async function uploadFiles(page, loc, files, timeout) {
   return true;
 }
 
+// Remembers fields that were password fields before a "show password" button
+// turned them into text fields.
+function watchReveals() {
+  const revealed = new WeakSet();
+  Object.defineProperty(window, '__pwmcpRevealed', { value: revealed, configurable: true });
+  new MutationObserver((changes) => {
+    for (const c of changes) if (c.oldValue && c.oldValue.toLowerCase() === 'password') revealed.add(c.target);
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['type'], attributeOldValue: true });
+}
+
+// Passwords the steps typed, to find them in a field that replaced the first one.
+const typedPasswords = [];
+
+async function markRevealed(page) {
+  const work = Promise.all(page.frames().map((frame) => frame.locator('input, textarea').evaluateAll((els, typed) => {
+    for (const el of els) {
+      if (typed.includes(el.value) || (window.__pwmcpRevealed && window.__pwmcpRevealed.has(el))) el.setAttribute('data-pwmcp-secret', '');
+    }
+  }, typedPasswords).catch(() => undefined)));
+  await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 2000))]);
+}
+
 // What the page looks like, for the model. Password fields and one-time codes
 // are painted over in every frame. A failure here never fails the call.
 async function viewportShot(page) {
+  await markRevealed(page);
   const fs = require('node:fs');
-  const secret = 'input[type=password], input[autocomplete*=password], input[autocomplete=one-time-code]';
+  const secret = 'input[type=password], input[autocomplete*=password], input[autocomplete=one-time-code], [data-pwmcp-secret]';
   const mask = page.frames().map((frame) => frame.locator(secret));
   try {
     for (const quality of [70, 40]) {
-      const left = Math.min(10000, cfg.shotDeadline - Date.now());
+      const left = Math.min(10000, cfg.deadline - Date.now());
       if (left < 300) return { saved: false, note: 'no time was left for it; raise timeoutMs' };
       const bytes = await page.screenshot({ type: 'jpeg', quality: quality, scale: 'css', mask: mask, maskColor: '#000000', timeout: left });
       if (bytes.length > cfg.maxShotBytes) continue;
@@ -607,6 +655,8 @@ async function runActions(page, actions, timeout) {
   for (let i = 0; i < actions.length; i += 1) {
     const a = actions[i];
     const label = 'step ' + (i + 1) + ' (' + (a.label || a.type) + ')';
+    // The step after a dialog step opens the dialog, sometimes a moment later.
+    dialogs.step = i;
     try {
       if (a.type === 'switchTab') {
         current = await findTab(current.context(), a.value, timeout);
@@ -621,7 +671,10 @@ async function runActions(page, actions, timeout) {
         case 'click': await loc.click({ timeout: timeout }); break;
         case 'dblclick': await loc.dblclick({ timeout: timeout }); break;
         case 'hover': await loc.hover({ timeout: timeout }); break;
-        case 'fill': await loc.fill(cfg.mode === 'login' ? await fillValue(a.value) : (a.value || ''), { timeout: timeout }); break;
+        case 'fill':
+          await loc.fill(cfg.mode === 'login' ? await fillValue(a.value) : (a.value || ''), { timeout: timeout });
+          if (cfg.viewportShotPath && a.value && await loc.evaluate((el) => el.type === 'password', null, { timeout: 1000 }).catch(() => false)) typedPasswords.push(a.value);
+          break;
         case 'press': if (loc) await loc.press(a.value, { timeout: timeout }); else await current.keyboard.press(a.value); break;
         case 'check': await loc.check({ timeout: timeout }); break;
         case 'uncheck': await loc.uncheck({ timeout: timeout }); break;
@@ -629,7 +682,7 @@ async function runActions(page, actions, timeout) {
         case 'drag': await loc.dragTo(resolveChain(current, a.to), { timeout: timeout }); break;
         case 'dialog':
           if (dialogs.armed !== null) throw new Error('an earlier dialog step is still waiting: each one answers the next dialog, so put the step that opens it in between');
-          dialogs.armed = a.value;
+          dialogs.armed = cfg.mode === 'login' ? await fillValue(a.value) : a.value;
           break;
         case 'upload': if (await uploadFiles(current, loc, a.files, timeout)) stepNotes.choosers.push(i); break;
         case 'wait':
@@ -1021,6 +1074,7 @@ let serverPlaywrightVersion = '';
     if (cfg.mode === 'perf') await context.addInitScript(perfInit);
     const watchHydration = cfg.mode === 'inspect' && !cfg.snapshotHtmlPath;
     if (watchHydration) await context.addInitScript(hydrationInit);
+    if (cfg.viewportShotPath) await context.addInitScript(watchReveals);
     watchDialogs(context);
     let page = await context.newPage();
 
@@ -1184,15 +1238,19 @@ let serverPlaywrightVersion = '';
     }
 
     await installHelpersEverywhere(page);
+    if (cfg.mode === 'inspect' && !cfg.selector && !cfg.snapshotHtmlPath) await waitForContent(page);
     let data;
 
     if (cfg.mode === 'validate') {
       data = { matchCount: 0, elementCount: 0, elements: [] };
       try {
         const loc = resolveChain(page, cfg.selectorChain);
+        // A frame can load after the page does, and gets its own copy of the helpers then.
+        if (splitFrameChain(cfg.selectorChain).frame.length) await loc.first().waitFor({ state: 'attached', timeout: Math.min(cfg.waitTimeout || 5000, 5000) }).catch(() => undefined);
         data.matchCount = await loc.count();
         data.elementCount = data.matchCount;
-        data.elements = await loc.evaluateAll((els) => {
+        if (data.matchCount > 0) await loc.first().evaluate(installHelpers);
+        data.elements = data.matchCount === 0 ? [] : await loc.evaluateAll((els) => {
           window.__pwmcp.els = els.slice(0, 5);
           return window.__pwmcp.els.map((el) => window.__pwmcp.describe(el));
         });
@@ -1353,7 +1411,7 @@ let serverPlaywrightVersion = '';
         // Verify locators for the elements an agent is likely to act on;
         // the full inventory would cost a browser round trip per candidate.
         if (cfg.view === 'locators' || cfg.selector) {
-          await attachLocators(page, data.elements, 60, 2);
+          await attachLocators(page, data.elements, data.elements.length, 2);
         } else {
           const meaningful = await page.evaluate(() => window.__pwmcp.els.map((el) => window.__pwmcp.isMeaningful(el)));
           let budget = 30;

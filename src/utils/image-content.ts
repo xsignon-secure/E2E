@@ -7,6 +7,8 @@ import { ensureDataDir, HISTORY_DIR } from './run-history.js';
 
 /** Clients refuse or shrink larger images, and each one costs context. */
 export const MAX_IMAGE_BYTES = 1_000_000;
+/** AI services refuse images longer than this on a side; a full-page screenshot easily is. */
+const MAX_IMAGE_SIDE = 8000;
 const KEEP_SCREENS = 20;
 
 export function imageBlock(bytes: Buffer, mimeType: ImageBlock['mimeType']): ImageBlock | undefined {
@@ -21,6 +23,17 @@ function imageType(bytes: Buffer): ImageBlock['mimeType'] | undefined {
   return undefined;
 }
 
+/** The longest side in pixels, read from the header; 0 when it cannot be told. */
+function longestSide(bytes: Buffer, type: ImageBlock['mimeType']): number {
+  if (type === 'image/png') return bytes.length >= 24 ? Math.max(bytes.readUInt32BE(16), bytes.readUInt32BE(20)) : 0;
+  for (let at = 2; at + 9 <= bytes.length && bytes[at] === 0xff; at += 2 + bytes.readUInt16BE(at + 2)) {
+    const marker = bytes[at + 1];
+    // Start-of-frame segments hold the size; C4, C8 and CC are other tables.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return Math.max(bytes.readUInt16BE(at + 5), bytes.readUInt16BE(at + 7));
+  }
+  return 0;
+}
+
 /** An image file of the project as a block, or why it is left out. */
 export async function projectImage(file: string, root: string): Promise<{ block?: ImageBlock; note?: string }> {
   try {
@@ -29,7 +42,9 @@ export async function projectImage(file: string, root: string): Promise<{ block?
     if (size > MAX_IMAGE_BYTES) return { note: `The screenshot is over ${MAX_IMAGE_BYTES / 1_000_000} MB, so it is left out here` };
     const bytes = await readFile(toNativePath(file));
     const mimeType = imageType(bytes);
-    return mimeType ? { block: imageBlock(bytes, mimeType) } : { note: 'The screenshot is not a PNG or JPEG file' };
+    if (!mimeType) return { note: 'The screenshot is not a PNG or JPEG file' };
+    if (longestSide(bytes, mimeType) > MAX_IMAGE_SIDE) return { note: `The screenshot is over ${MAX_IMAGE_SIDE} pixels long, so it is left out here` };
+    return { block: imageBlock(bytes, mimeType) };
   } catch {
     return { note: 'The screenshot file could not be read' };
   }

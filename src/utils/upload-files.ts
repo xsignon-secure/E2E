@@ -15,7 +15,8 @@ const SECRET_FILE = /\.(pem|key|p12|pfx|ppk|jks|keystore|env)$|^id_(rsa|dsa|ed25
 const KEY_TEXT = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY|^PuTTY-User-Key-File-/;
 
 function isSensitivePath(relative: string): boolean {
-  const segments = relative.split(/[\\/]/);
+  // Windows opens server.pem for "server.pem::$DATA" and "server.pem." too.
+  const segments = relative.split(/[\\/]/).map((segment) => segment.replace(/:.*$/, '').replace(/(?<=[^. ])[. ]+$/, ''));
   return segments.some((segment) => segment.startsWith('.')) || SECRET_FILE.test(segments[segments.length - 1]);
 }
 

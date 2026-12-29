@@ -250,11 +250,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...compareVisualStateTool,
     title: 'Compare visual state',
-    // Navigates the app; the baseline action overwrites a stored baseline.
+    // Navigates the app, and its steps can click and submit; the baseline action overwrites a stored baseline.
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
-      idempotentHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: compareVisualStateTool.handler as ToolSpec['handler'],
@@ -347,11 +347,11 @@ const TOOLS: ToolSpec[] = [
   {
     ...saveLoginTool,
     title: 'Save a login session',
-    // Drives a browser through a live login and writes a session file.
+    // Drives a browser through live steps, which can click and submit, and writes a session file.
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
+      destructiveHint: true,
+      idempotentHint: false,
       openWorldHint: true,
     },
     handler: saveLoginTool.handler as ToolSpec['handler'],
@@ -569,6 +569,27 @@ function registerLoadTools(server: McpServer, registered: Map<string, Registered
   );
 }
 
+type ToolCall = (request: { params: { name: string } }, extra: unknown) => unknown;
+
+/**
+ * Calling a tool that is not loaded yet: say how to load it. The MCP library
+ * only answers "Tool X disabled" and has no hook for this, so its handler is
+ * wrapped; if a later version moves it, that shorter answer comes back.
+ */
+function explainHiddenTools(server: McpServer, registered: Map<string, RegisteredTool>): void {
+  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, ToolCall> })._requestHandlers;
+  const call = handlers?.get?.('tools/call');
+  if (!handlers || !call) return;
+  handlers.set('tools/call', async (request, extra) => {
+    const name = request?.params?.name;
+    if (registered.get(name)?.enabled === false) {
+      const text = `${name} is not loaded yet: call load-tools with load: ["${name}"], then call it again. If your client cannot load tools, start the server with --tools=all.`;
+      return { content: [{ type: 'text', text }], isError: true };
+    }
+    return call(request, extra);
+  });
+}
+
 export function createServer(options: CreateServerOptions = {}): McpServer {
   const projectRoot = options.projectRoot ?? resolveDefaultProjectRoot();
   const store = options.store ?? createToolStore();
@@ -682,7 +703,10 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     registered.set(tool.name, handle);
     if (lazy && !enabled.includes(tool)) handle.disable();
   }
-  if (lazy) registerLoadTools(server, registered);
+  if (lazy) {
+    registerLoadTools(server, registered);
+    explainHiddenTools(server, registered);
+  }
 
   if (!options.tools) registerPrompts(server);
   // The interactive test report view (MCP Apps).
