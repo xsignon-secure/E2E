@@ -515,6 +515,8 @@ export interface ElementInfo {
    * element, best first: role + name, test id, label, placeholder, text, CSS.
    */
   locators?: import('../utils/locator-expr.js').LocatorCall[][];
+  /** Why no listed locator is proven: the page replaced the element, or nothing matches only it. Unset: not checked in time. */
+  noLocator?: 'replaced' | 'ambiguous';
   /** heal mode: how closely the element matches the broken locator. */
   score?: number;
 }

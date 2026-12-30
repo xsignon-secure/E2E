@@ -202,7 +202,7 @@ numbered next steps (re-run this single test by `file:line`, headed/debug mode,
 | `view` | `elements` \| `locators` \| `aria` | `locators` (default) returns a compact map of interactive elements with verified locators, repeated blocks such as product cards shown once; `aria` the accessibility snapshot of the page (or of `selector`) with a ready `toMatchAriaSnapshot` assertion; `elements` the full DOM inventory with boxes and attributes (the default when `selector` is set) |
 | `projectRoot` | string | Project whose Playwright launches the browser |
 | `selector` | string | Inspect matches of this selector instead of the whole DOM |
-| `waitFor` | string | Wait for a selector (CSS or `text=…`) before inspecting |
+| `waitFor` | string | Wait for a selector (CSS or `text=…`) before inspecting. Without it (or a final `wait` step), the page gets up to 5 seconds to settle first (0.19.1+) |
 | `waitUntil` | `load` \| `domcontentloaded` \| `networkidle` | Navigation wait condition |
 | `screenshot` | boolean | Also return the visible page as an image, password fields masked (default `false`) |
 | `includeHtml` | boolean | Include the rendered HTML (capped) |

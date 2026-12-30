@@ -27,10 +27,17 @@ function method(locator: string): string {
   return locator.slice(0, locator.indexOf('(') + 1);
 }
 
+/** Why an element's locator is not proven; undefined when it is. */
+function openNote(element: ElementInfo): string | undefined {
+  if (element.locators?.length) return undefined;
+  if (element.noLocator === 'replaced') return 'replaced by the page while it was read';
+  return element.noLocator === 'ambiguous' ? 'not unique' : 'unchecked';
+}
+
 /** Heading note: whether every listed locator was tried on the page and matched only its element. */
 export function locatorCheckNote(elements: ElementInfo[]): string {
-  const open = elements.filter((element) => !element.locators?.length).length;
-  return open === 0 ? 'locators verified unique' : `${elements.length - open} locators verified unique, ${open} marked unchecked`;
+  const open = elements.filter(openNote).length;
+  return open === 0 ? 'locators verified unique' : `${elements.length - open} locators verified unique, ${open} marked below`;
 }
 
 function best(element: ElementInfo): string {
@@ -40,6 +47,7 @@ function best(element: ElementInfo): string {
 
 export function renderLocatorLine(element: ElementInfo, position: number): string {
   const first = best(element);
+  const note = openNote(element);
   const alts = (element.locators ?? [])
     .slice(1)
     .map((chain) => formatLocator(chain))
@@ -47,7 +55,7 @@ export function renderLocatorLine(element: ElementInfo, position: number): strin
     .slice(0, 1)
     .map((alt) => `\`${alt}\``);
   const label = element.role ? `${element.role}${element.name ? ` "${clip(element.name, 60)}"` : ''}` : element.tag;
-  return `${position}. \`${first}\` — ${label}${alts.length > 0 ? ` · also ${alts.join(', ')}` : ''}${element.locators?.length ? '' : ' · unchecked'}`;
+  return `${position}. \`${first}\` — ${label}${alts.length > 0 ? ` · also ${alts.join(', ')}` : ''}${note ? ` · ${note}` : ''}`;
 }
 
 /**
@@ -59,7 +67,7 @@ export function locatorShape(element: ElementInfo): string {
     .replace(/'(?:[^'\\]|\\.)*'/g, "'…'")
     .replace(/"(?:[^"\\]|\\.)*"/g, '"…"')
     .replace(/\d+/g, '#');
-  return `${element.role ?? element.tag}|${element.locators?.length ? '' : 'unchecked|'}${shape}`;
+  return `${element.role ?? element.tag}|${openNote(element) ?? ''}|${shape}`;
 }
 
 interface Run {
