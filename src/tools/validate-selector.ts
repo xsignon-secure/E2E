@@ -93,7 +93,7 @@ function statusLine(status: number | undefined): string | undefined {
 export const validateSelectorTool = {
   name: 'validate-selector',
   description:
-    "Check a CSS selector, Playwright selector or locator (getByRole/getByTestId…, .first(), .filter(), frameLocator() for iframes) on a live page: validity, match count (actions need exactly 1), sample matches and a sturdier verified locator for each. Counts once after load: use waitFor or actions for late elements. Accepts storageState/headers/actions.",
+    "Check a CSS selector, Playwright selector or locator (getByRole/getByTestId…, .first(), .filter(), frameLocator() for iframes) on a live page: validity, match count (actions need exactly 1), sample matches and a sturdier verified locator for each. Counts once the page settles (up to 5 s): use waitFor or actions for later elements. Accepts storageState/headers/actions.",
   inputSchema: validateSelectorSchema,
   handler: async (args: ValidateSelectorInput, ctx: ToolContext): Promise<ToolResponse> =>
     guard('validate-selector', async () => {

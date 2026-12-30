@@ -1128,7 +1128,7 @@ let serverPlaywrightVersion = '';
     if (watchHydration) await context.addInitScript(hydrationInit);
     if (cfg.viewportShotPath) await context.addInitScript(watchReveals);
     watchDialogs(context);
-    if (cfg.mode === 'inspect') watchLoading(context);
+    if (cfg.mode === 'inspect' || cfg.mode === 'validate') watchLoading(context);
     let page = await context.newPage();
 
     // perf: count bytes per request over CDP (cross-origin sizes included)
@@ -1301,6 +1301,8 @@ let serverPlaywrightVersion = '';
       data = { matchCount: 0, elementCount: 0, elements: [] };
       try {
         const loc = resolveChain(page, cfg.selectorChain);
+        await loc.count(); // a selector that does not parse fails here, before any waiting
+        if (!waited) await waitForContent(page);
         // A frame can load after the page does, and gets its own copy of the helpers then.
         if (splitFrameChain(cfg.selectorChain).frame.length) await loc.first().waitFor({ state: 'attached', timeout: Math.min(cfg.waitTimeout || 5000, 5000) }).catch(() => undefined);
         if (await loc.count() > 0) await loc.first().evaluate(installHelpers, null, { timeout: 5000 }).catch(() => undefined);

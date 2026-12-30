@@ -827,13 +827,20 @@ async function phaseLivePage(client, origin) {
   check('a password revealed by a button stays painted over', revealedA !== undefined && revealedA === revealedB, shownA.text.slice(0, 400));
   contains('a page that never finishes loading gets the right advice', ads.text, 'waitUntil: "domcontentloaded"');
 
-  const menu = (page) => callTool(client, 'validate-selector', { url: `${origin}${page}`, selector: "getByRole('button', { name: 'Menu' })" }, 60_000);
+  // waitFor skips the settling, so these pages change at the moment under test.
+  const menu = (page) => callTool(client, 'validate-selector', { url: `${origin}${page}`, selector: "getByRole('button', { name: 'Menu' })", waitFor: 'button' }, 60_000);
   const [race, grows, shell, endless, swap] = await Promise.all([menu('/race'), menu('/grows'), look('/shell'), look('/endless'), look('/swap')]);
   check('the match count and the list come from the same moment', race.text.includes('2 matches') && /^2\. /m.test(race.text), race.text.slice(0, 500));
   contains('a count that changes during the check is reported', grows.text, 'changed from 1 to 2');
   check('data that a page shell fetches is waited for', shell.text.includes('11 of 11 visible') && !shell.text.includes('still loading'), shell.text.slice(0, 600));
   contains('a page that never settles says so', endless.text, 'still loading when it was read');
   check('an element the page replaced is not called unchecked', swap.text.includes('replaced by the page') && !swap.text.includes('unchecked'), swap.text.slice(0, 600));
+  // validate-selector waits for a page to settle before it counts.
+  const count = (page, selector) => callTool(client, 'validate-selector', { url: `${origin}${page}`, selector }, 60_000);
+  const [lateLinks, neverSettles, badSelector] = await Promise.all([count('/shell', "getByRole('link')"), count('/endless', "getByRole('link')"), count('/endless', '#bad[')]);
+  check('validate-selector counts elements that render late', lateLinks.text.includes('10 matches') && !lateLinks.text.includes('still loading'), lateLinks.text.slice(0, 500));
+  check('0 matches on a page that never settles says so', neverSettles.text.includes('0 matches') && neverSettles.text.includes('still loading when it was read'), neverSettles.text.slice(0, 500));
+  contains('an invalid selector is still reported', badSelector.text, 'INVALID');
   const heavy = await look('/heavy');
   contains('every listed locator is proven on a large, busy page', heavy.text, '80 of 121 visible interactive elements, locators verified unique)');
 

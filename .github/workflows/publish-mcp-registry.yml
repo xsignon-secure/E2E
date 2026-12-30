@@ -37,7 +37,7 @@ jobs:
     name: Publish server.json to registry.modelcontextprotocol.io
     needs: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       id-token: write # GitHub OIDC for `mcp-publisher login github-oidc`
@@ -75,19 +75,19 @@ jobs:
 
       # A tag push runs this workflow and the npm publish side by side, and the
       # registry refuses an npm package whose version it cannot see. The tarball
-      # can take minutes to reach npm's CDN, so wait for it here instead of
+      # can take minutes to reach npm's CDN (over 5 for 0.19.0), so wait up to 15 here instead of
       # failing the release and needing a human to re-run the workflow.
       - name: Wait for npm to serve this version
         run: |
           VERSION=$(jq -r '.version' server.json)
           PACKAGE=$(jq -r '.packages[0].identifier' server.json)
-          for attempt in $(seq 1 15); do
+          for attempt in $(seq 1 45); do
             if curl -sSf --max-time 30 "https://registry.npmjs.org/${PACKAGE}" \
                 | jq -e --arg v "$VERSION" '.versions[$v]' >/dev/null 2>&1; then
               echo "npm serves ${PACKAGE}@${VERSION}."
               exit 0
             fi
-            echo "npm does not serve ${PACKAGE}@${VERSION} yet (attempt ${attempt}/15) — waiting 20s."
+            echo "npm does not serve ${PACKAGE}@${VERSION} yet (attempt ${attempt}/45) — waiting 20s."
             sleep 20
           done
           echo "::warning::npm still does not serve ${PACKAGE}@${VERSION}; attempting the registry publish anyway."
