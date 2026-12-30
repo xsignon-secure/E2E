@@ -263,7 +263,7 @@ Uses `playwright test --list` when Playwright works, and **falls back to a sourc
 | --- | --- | --- |
 | `url` | string | Live page to test against (required) |
 | `selector` | string | CSS, a Playwright selector (`text=`, `role=`, `>>`) or a locator expression such as `getByRole('button', { name: 'Save' }).first()` (required) |
-| `waitFor` | string | Wait for this selector to be visible before counting, for elements that render late (the count is otherwise taken once, right after load) |
+| `waitFor` | string | Wait for this selector to be visible before counting, for elements that render late (without it, or a final `wait` step, the page gets up to 5 seconds to settle first, 0.19.2+) |
 | `projectRoot` | string | Project whose Playwright launches the browser |
 | `timeoutMs` | number | Overall limit, default `45000` |
 | `storageState` / `headers` / `actions` / `viewport` | — | [Page state](#page-state-signed-in-pages-headers-and-steps) |
