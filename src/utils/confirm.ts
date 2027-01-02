@@ -34,6 +34,8 @@ export interface WriteConfirmation {
   title: string;
   /** The change itself (a diff, the file to be written, the entry to add). */
   detail: string;
+  /** What the tool acts on: files in the project (default), or a remote service such as CI or an issue tracker. */
+  scope?: 'files' | 'remote';
 }
 
 /**
@@ -92,7 +94,7 @@ function questionText(tool: string, request: WriteConfirmation): string {
     request.detail.length > MAX_DETAIL_CHARS
       ? `${request.detail.slice(0, MAX_DETAIL_CHARS)}\n… (${request.detail.length - MAX_DETAIL_CHARS} more characters)`
       : request.detail;
-  return `${request.title}\n\n${detail}\n\n(${tool} asks before changing files in your project. Set PW_MCP_CONFIRM_WRITES=off to stop asking.)`;
+  return `${request.title}\n\n${detail}\n\n(${tool} asks before ${request.scope === 'remote' ? 'acting on a remote service' : 'changing files in your project'}. Set PW_MCP_CONFIRM_WRITES=off to stop asking.)`;
 }
 
 export interface ConfirmerOptions {
@@ -119,8 +121,8 @@ export function createConfirmWrite(options: ConfirmerOptions): ConfirmWrite {
     const capabilities = options.envelope?.[CLIENT_CAPABILITIES_META_KEY] ?? options.sessionCapabilities;
     if (!supportsFormElicitation(capabilities)) {
       if (mode === 'always') {
-        throw new PlaywrightMcpError(`Not written: ${request.title.replace(/\?$/, '')} needs your confirmation, and this client cannot ask`, 'INVALID_INPUT', {
-          hint: 'PW_MCP_CONFIRM_WRITES=always refuses file changes in clients without elicitation. Use a client that supports it, or set PW_MCP_CONFIRM_WRITES=auto.',
+        throw new PlaywrightMcpError(`${request.scope === 'remote' ? 'Not sent' : 'Not written'}: ${request.title.replace(/\?$/, '')} needs your confirmation, and this client cannot ask`, 'INVALID_INPUT', {
+          hint: 'PW_MCP_CONFIRM_WRITES=always refuses changes in clients without elicitation. Use a client that supports it, or set PW_MCP_CONFIRM_WRITES=auto.',
         });
       }
       return 'not-asked';
@@ -135,8 +137,8 @@ export function createConfirmWrite(options: ConfirmerOptions): ConfirmWrite {
               properties: {
                 confirm: {
                   type: 'boolean',
-                  title: 'Make this change',
-                  description: 'Yes writes the change. No leaves your files as they are.',
+                  title: request.scope === 'remote' ? 'Do this' : 'Make this change',
+                  description: request.scope === 'remote' ? 'Yes sends the request. No sends nothing.' : 'Yes writes the change. No leaves your files as they are.',
                   default: false,
                 },
               },

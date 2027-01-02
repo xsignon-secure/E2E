@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Hosted endpoint](hosted-endpoint.md) · [Development](development.md)
 
-Every argument of the twenty-one tools, with example output. Over stdio the server starts with the
+Every argument of the twenty-two tools, with example output. Over stdio the server starts with the
 core tools; `load-tools` turns on the others (`--tools=all` lists them all). The short list is in the
 [README](../README.md#-tools).
 
@@ -683,6 +683,28 @@ same error, numbers and quoted values aside), `changed-failure`, `flaky` (passed
 or `not-run` (skipped, renamed or deleted, so never counted as fixed). Tests that fail now and did
 not before are listed as new failures. To compare a GitHub run with its own re-run, load it before
 re-running, then pass the same URL ending in `/attempts/<n>` as `baseline`.
+
+## `rerun-ci`
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `run` | string | A GitHub Actions run URL or GitLab job URL (required) |
+| `confirm` | boolean | `true` re-runs. Without it the tool only shows which jobs would run (default `false`) |
+
+Re-runs the failed and cancelled jobs of a finished GitHub Actions run, with the jobs that depend
+on them, or retries one GitLab job. It runs the **same commit** again, so it tells a flaky failure
+from a real one; a new fix has to be pushed first. A run that is still going, or has no failed job,
+is left alone.
+
+The first call is always a preview. With `confirm: true` the person is still asked when the client
+can show a question (see [Asking before changing files](#asking-before-changing-files)). It needs a
+token that may write: `GITHUB_TOKEN` with "Actions: write" (classic tokens: `repo`), or
+`GITLAB_TOKEN` with the `api` scope; `CI_JOB_TOKEN` cannot retry jobs. The token goes only to the
+hosts `load-report` trusts. Not available on the HTTP bridge without a token or on the hosted
+endpoint.
+
+To see what the re-run changed, load the run with `load-report` before re-running it, then load it
+again with `baseline` set to its URL ending in `/attempts/<n>`.
 
 ## `save-login`
 

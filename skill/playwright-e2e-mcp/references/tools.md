@@ -62,6 +62,18 @@ report's config file). Returns the usual run result headed "Imported run", the
 source, commit and build link, and how many failures have a trace. The run
 becomes the last run for `get-failure`, `suggest-fix` and `diagnose-flaky`.
 
+## rerun-ci (0.20.0+)
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `run` | string | Required: GitHub Actions run URL or GitLab job URL |
+| `confirm` | boolean | `true` re-runs; without it you get a preview |
+
+Re-runs the failed jobs (and the jobs that depend on them) on the same commit, so
+it shows whether a failure is flaky; push a new fix instead. Show the user the
+preview and pass `confirm: true` only after they agree: jobs can deploy or cost
+minutes. Load the run with `load-report` first to compare the attempts afterwards.
+
 ## inspect-page
 
 | Argument | Type | Notes |

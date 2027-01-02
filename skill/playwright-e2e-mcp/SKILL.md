@@ -27,7 +27,7 @@ the user.
 ## Before you start
 
 1. Check that the server's tools are available. They are named `run-test`,
-   `get-run-status`, `get-failure`, `load-report`, `suggest-fix`, `inspect-page`,
+   `get-run-status`, `get-failure`, `load-report`, `rerun-ci`, `suggest-fix`, `inspect-page`,
    `validate-selector`, `list-tests`, `generate-e2e-test`,
    `compare-visual-state`, `audit-accessibility`, `audit-performance`,
    `diagnose-flaky`, `analyze-history`, `audit-tests`, `bisect-failure`,

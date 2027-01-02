@@ -82,22 +82,24 @@ export function assertTrustedApi(ref: CiRunRef, env: NodeJS.ProcessEnv = process
   });
 }
 
-function token(ref: CiRunRef): { header: Record<string, string> } {
+/** The auth header for a run's API. `rerun` needs write access, which a GitLab job token never has. */
+export function ciToken(ref: CiRunRef, purpose: 'download' | 'rerun' = 'download'): { header: Record<string, string> } {
   assertTrustedApi(ref);
+  const rerun = purpose === 'rerun';
   if (ref.provider === 'github') {
     const value = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
     if (!value) {
-      throw new PlaywrightMcpError('Downloading GitHub Actions artifacts needs a token', 'INVALID_INPUT', {
-        hint: 'Set GITHUB_TOKEN (or GH_TOKEN) where the MCP server starts, e.g. GITHUB_TOKEN=$(gh auth token), with read access to Actions. Or download the artifact yourself: gh run download <run-id> -D ci-artifacts.',
+      throw new PlaywrightMcpError(`${rerun ? 'Re-running GitHub Actions jobs' : 'Downloading GitHub Actions artifacts'} needs a token`, 'INVALID_INPUT', {
+        hint: rerun ? 'Set GITHUB_TOKEN (or GH_TOKEN) where the MCP server starts, with "Actions: write" on the repository (classic tokens: the repo scope).' : 'Set GITHUB_TOKEN (or GH_TOKEN) where the MCP server starts, e.g. GITHUB_TOKEN=$(gh auth token), with read access to Actions. Or download the artifact yourself: gh run download <run-id> -D ci-artifacts.',
       });
     }
     return { header: { authorization: `Bearer ${value}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' } };
   }
   const value = process.env.GITLAB_TOKEN;
   if (value) return { header: { 'private-token': value } };
-  if (process.env.CI_JOB_TOKEN) return { header: { 'job-token': process.env.CI_JOB_TOKEN } };
-  throw new PlaywrightMcpError('Downloading GitLab job artifacts needs a token', 'INVALID_INPUT', {
-    hint: 'Set GITLAB_TOKEN (a personal or project access token with read_api) where the MCP server starts, or download the artifacts yourself.',
+  if (process.env.CI_JOB_TOKEN && !rerun) return { header: { 'job-token': process.env.CI_JOB_TOKEN } };
+  throw new PlaywrightMcpError(`${rerun ? 'Retrying a GitLab job' : 'Downloading GitLab job artifacts'} needs a token`, 'INVALID_INPUT', {
+    hint: rerun ? 'Set GITLAB_TOKEN (a personal or project access token with the api scope) where the MCP server starts.' : 'Set GITLAB_TOKEN (a personal or project access token with read_api) where the MCP server starts, or download the artifacts yourself.',
   });
 }
 
@@ -130,7 +132,7 @@ async function request(url: string, header: Record<string, string>, signal?: Abo
   throw new PlaywrightMcpError('The CI server redirected too many times', 'REPORT_MISSING');
 }
 
-async function getJson<T>(url: string, header: Record<string, string>, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(url: string, header: Record<string, string>, signal?: AbortSignal): Promise<T> {
   const response = await request(url, header, signal);
   if (!response.ok) {
     throw new PlaywrightMcpError(`CI API answered ${response.status} for ${url.replace(/\?.*$/, '')}`, 'REPORT_MISSING', {
@@ -251,7 +253,7 @@ async function loadedAttempt(runId: string, attempt: number, run: { run_attempt?
 
 /** Download the run's Playwright artifacts into the project and return where they are. */
 export async function fetchCiRun(ref: CiRunRef, root: string, signal?: AbortSignal): Promise<FetchedRun> {
-  const { header } = token(ref);
+  const { header } = ciToken(ref);
   if (ref.provider === 'github') {
     const base = `${ref.api}/repos/${ref.owner}/${ref.repo}/actions/runs/${ref.runId}`;
     const run = await getJson<{ run_attempt?: number; head_sha?: string; head_branch?: string; html_url?: string }>(base, header, signal);

@@ -400,7 +400,8 @@ command for your setup. Upgrade notes for each release are on the
 | `run-test` | Run Playwright tests and return stats, failures grouped by root cause, diagnostics and hints; `background: true` returns a run id for long suites |
 | `get-run-status` | Progress or final result of a background run; can wait for it or cancel it |
 | `get-failure` | Deep analysis of one failure: stack, expected/actual, **DOM snapshot at failure (from the trace)**, failed requests, console errors, next steps |
-| `load-report` | Load a run from CI (JSON report, sharded blob reports, or straight from a **GitHub Actions run or GitLab job URL**), map its paths onto the checkout and find the traces, so every other tool works on it |
+| `load-report` | Load a run from CI (JSON report, sharded blob reports, or straight from a **GitHub Actions run or GitLab job URL**), map its paths onto the checkout and find the traces, so every other tool works on it. With `baseline` it answers **"did the fix hold?"** per test |
+| `rerun-ci` | Re-run the failed jobs of a GitHub Actions run, or retry a GitLab job. Previews first, acts only after a yes |
 | `suggest-fix` | Patch a failure with a locator **proven unique** on the DOM at failure or the new expected text; `apply: true` writes it, re-runs and reverts if still red |
 | `check-test-change` | **Heal guard**: BLOCK deleted assertions, skipped or removed tests, `.only` and assertions moved under an `if`; WARN on weaker matchers, hard waits, `force: true`, swallowed errors, early returns. `runtime: true` compares the assertions that actually ran. TS/JS and pytest |
 | `check-mocks` | **Mock drift**: compare every `route.fulfill` JSON mock and HAR recording with the live API (GET only) and report missing fields, changed types, new nulls and removed endpoints |
@@ -546,7 +547,7 @@ pip install pytest-playwright && playwright install chromium
 
 **Pick your tools.** `--tools=` (or `PW_MCP_TOOLS`) takes profiles and tool names:
 `auto` (the default: core loop plus `load-tools`, about 2.6k tokens), `core` (the seven-tool fix
-loop, about 2.4k), `triage`, `inspect`, `author`, or `all` twenty-one (about 13k). Use `all` or a
+loop, about 2.4k), `triage`, `inspect`, `author`, or `all` twenty-two (about 13k). Use `all` or a
 profile when your client does not show tools that are loaded later.
 
 <details>

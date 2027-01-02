@@ -10,7 +10,7 @@
  * verified locally before it is deployed.
  *
  * The stdio transport in server.ts is untouched; this is an additional way to
- * reach the same twenty-one tools.
+ * reach the same twenty-two tools.
  */
 
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';

@@ -136,13 +136,13 @@ export async function guard(label: string, fn: () => Promise<ToolResponse>): Pro
  * Ask before a write (ctx.confirmWrite), or 'not-asked' when the context has
  * no confirmer. Returns the outcome; throws ConfirmationPending to ask.
  */
-export async function confirmBeforeWrite(ctx: ToolContext, title: string, detail: string): Promise<ConfirmOutcome> {
-  return ctx.confirmWrite ? ctx.confirmWrite({ title, detail }) : 'not-asked';
+export async function confirmBeforeWrite(ctx: ToolContext, title: string, detail: string, scope: 'files' | 'remote' = 'files'): Promise<ConfirmOutcome> {
+  return ctx.confirmWrite ? ctx.confirmWrite({ title, detail, scope }) : 'not-asked';
 }
 
 /** The result for a change the person said no to: nothing was written. */
-export function declinedResult(what: string, data: Omit<StructuredResult, 'ok'> & { ok?: boolean } = {}): ToolResponse {
-  return toolText(`## ✋ Not changed\n\nYou declined: ${what}. Nothing was written.`, { ...data, declined: true });
+export function declinedResult(what: string, data: Omit<StructuredResult, 'ok'> & { ok?: boolean } = {}, scope: 'files' | 'remote' = 'files'): ToolResponse {
+  return toolText(`## ✋ Not changed\n\nYou declined: ${what}. Nothing was ${scope === 'remote' ? 'sent' : 'written'}.`, { ...data, declined: true });
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,5 +1,5 @@
 /**
- * MCP server setup: creates the McpServer instance, registers the twenty-one
+ * MCP server setup: creates the McpServer instance, registers the twenty-two
  * tools (with spec tool annotations) and the workflow prompts, and wires
  * each invocation to a ToolContext (per-tool logger, abort signal, progress
  * reporter, shared store, default project root).
@@ -33,6 +33,7 @@ import { checkLinksTool } from './tools/check-links.js';
 import { generateE2ETestTool } from './tools/generate-e2e-test.js';
 import { compareVisualStateTool } from './tools/compare-visual-state.js';
 import { diagnoseFlakyTool } from './tools/diagnose-flaky.js';
+import { rerunCiTool } from './tools/rerun-ci.js';
 import { suggestFixTool } from './tools/suggest-fix.js';
 import { analyzeHistoryTool } from './tools/analyze-history.js';
 import { getRunStatusTool } from './tools/get-run-status.js';
@@ -150,6 +151,19 @@ const TOOLS: ToolSpec[] = [
       openWorldHint: true,
     },
     handler: loadReportTool.handler as ToolSpec['handler'],
+  },
+  {
+    ...rerunCiTool,
+    title: 'Re-run failed CI jobs',
+    // Previews unless confirm is true; then it starts CI jobs, which can
+    // deploy or cost minutes, with the user's own token.
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    handler: rerunCiTool.handler as ToolSpec['handler'],
   },
   {
     ...suggestFixTool,
@@ -388,13 +402,13 @@ export const READ_ONLY_TOOLS: readonly string[] = ['list-tests', 'get-failure', 
 
 /**
  * Named tool sets for PW_MCP_TOOLS / --tools. Every tool definition costs
- * context on each request (all twenty-one are ~13k tokens), so a client that
+ * context on each request (all twenty-two are ~13k tokens), so a client that
  * only fixes failing suites can load the core loop alone.
  */
 export const TOOL_PROFILES: Readonly<Record<string, readonly string[]>> = {
   all: TOOLS.map((tool) => tool.name),
   core: ['run-test', 'get-run-status', 'get-failure', 'suggest-fix', 'check-test-change', 'diagnose-flaky', 'list-tests'],
-  triage: ['run-test', 'get-run-status', 'get-failure', 'load-report', 'diagnose-flaky', 'quarantine', 'analyze-history', 'audit-tests', 'bisect-failure', 'check-test-change', 'check-mocks', 'list-tests'],
+  triage: ['run-test', 'get-run-status', 'get-failure', 'load-report', 'rerun-ci', 'diagnose-flaky', 'quarantine', 'analyze-history', 'audit-tests', 'bisect-failure', 'check-test-change', 'check-mocks', 'list-tests'],
   inspect: ['inspect-page', 'validate-selector', 'compare-visual-state', 'audit-accessibility', 'audit-performance', 'check-links', 'save-login'],
   author: ['list-tests', 'save-login', 'inspect-page', 'validate-selector', 'generate-e2e-test', 'check-test-change', 'check-mocks', 'run-test'],
 };

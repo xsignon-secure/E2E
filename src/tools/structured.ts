@@ -201,6 +201,7 @@ const TOOL_FIELDS: Readonly<Record<string, ReadonlyArray<keyof StructuredResult>
   'get-run-status': ['run', 'runId', 'status'],
   'get-failure': ['failure', 'index', 'total'],
   'load-report': ['comparison'],
+  'rerun-ci': ['status', 'url', 'declined'],
   'list-tests': ['tests', 'total', 'truncated'],
   'diagnose-flaky': ['verdict', 'tests'],
   'suggest-fix': ['fix', 'applied', 'verified', 'declined'],
