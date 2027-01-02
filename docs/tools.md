@@ -652,6 +652,7 @@ the lockfile changed in the range (every step uses your current dependencies).
 | Argument | Type | Description |
 | --- | --- | --- |
 | `report` | string | A Playwright JSON report inside the project (e.g. `ci-artifacts/results.json`), a folder of blob-report zips from sharded jobs (merged with the project's `playwright merge-reports`), or a CI run URL: `https://github.com/<owner>/<repo>/actions/runs/<id>` or `https://<gitlab-host>/<group>/<project>/-/jobs/<id>` (required) |
+| `baseline` | string | An earlier run to compare with, in the same forms as `report`: answers "did the fix hold?" (0.20.0+) |
 | `traceDirs` | string[] | Folders inside the project where the job's `test-results` artifact was unpacked (default: the report's folder and its parent) |
 | `commit` / `branch` | string | Override what the report's metadata says (Playwright records it with `captureGitInfo` or on CI) |
 | `record` | boolean | Add the run to the history (default `true`) |
@@ -659,7 +660,8 @@ the lockfile changed in the range (every step uses your current dependencies).
 
 Given a run URL, it downloads the run's report-like artifacts (names containing
 `playwright`, `report`, `blob`, `results`, `trace` or `e2e`; up to 10) into
-`.playwright-e2e-mcp/ci/<run>/`, finds the JSON report or blob reports in them, and takes the
+`.playwright-e2e-mcp/ci/<run>/` (one folder per attempt when a GitHub run is re-run, emptied
+before each download), finds the JSON report or blob reports in them, and takes the
 commit, branch and run link from the CI API. It needs a token with read access, set where the
 server starts: `GITHUB_TOKEN` or `GH_TOKEN` (e.g. `GITHUB_TOKEN=$(gh auth token)`), or
 `GITLAB_TOKEN` (`read_api`) / `CI_JOB_TOKEN`. The token is only sent to github.com and
@@ -674,6 +676,13 @@ Or download the artifacts yourself, for example with
 paths are mapped onto your checkout, so failures point at local files and get-failure can
 open each trace. The run becomes the last run, so the usual loop works on it: `get-failure`,
 then `suggest-fix` (which re-runs the fix locally), or `diagnose-flaky`.
+
+**Did the fix hold?** Pass the run that failed as `baseline` and the run after the fix as
+`report`. Each test that failed in the baseline gets one verdict: `fixed`, `still-failing` (the
+same error, numbers and quoted values aside), `changed-failure`, `flaky` (passed only on a retry)
+or `not-run` (skipped, renamed or deleted, so never counted as fixed). Tests that fail now and did
+not before are listed as new failures. To compare a GitHub run with its own re-run, load it before
+re-running, then pass the same URL ending in `/attempts/<n>` as `baseline`.
 
 ## `save-login`
 

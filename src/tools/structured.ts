@@ -105,6 +105,13 @@ export const toolOutputSchema = z.object({
     )
     .optional(),
   url: z.string().optional(),
+  // load-report with a baseline
+  comparison: z
+    .object({
+      verdicts: z.array(z.object({ test: z.string(), verdict: z.enum(['fixed', 'still-failing', 'changed-failure', 'flaky', 'not-run']) })),
+      newFailures: z.array(z.string()),
+    })
+    .optional(),
   // check-links
   pages: z.number().int().optional().describe('check-links: pages whose links were read'),
   links: z
@@ -193,6 +200,7 @@ const TOOL_FIELDS: Readonly<Record<string, ReadonlyArray<keyof StructuredResult>
   'run-test': ['run', 'runId', 'status'],
   'get-run-status': ['run', 'runId', 'status'],
   'get-failure': ['failure', 'index', 'total'],
+  'load-report': ['comparison'],
   'list-tests': ['tests', 'total', 'truncated'],
   'diagnose-flaky': ['verdict', 'tests'],
   'suggest-fix': ['fix', 'applied', 'verified', 'declined'],

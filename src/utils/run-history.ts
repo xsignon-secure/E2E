@@ -84,13 +84,9 @@ export function historyPath(root: string): string {
   return joinProjectPath(root, HISTORY_DIR, HISTORY_FILE);
 }
 
-export function toHistoryEntry(
-  result: RunTestResult,
-  source: string,
-  at = new Date(),
-  gitInfo?: GitInfo & { dirty?: boolean },
-): HistoryEntry {
-  const tests = (result.outcomes ?? []).slice(0, MAX_TESTS_PER_ENTRY).map((o: TestOutcome) => {
+/** The history form of test outcomes: what testKey, testStats and compareRuns read. */
+export function toHistoryTests(outcomes: TestOutcome[]): HistoryTest[] {
+  return outcomes.map((o) => {
     const test: HistoryTest = { file: o.file, title: o.title, status: o.status };
     if (o.project) test.project = o.project;
     if (o.durationMs !== undefined) test.ms = Math.round(o.durationMs);
@@ -98,6 +94,15 @@ export function toHistoryEntry(
     if (o.message) test.msg = o.message;
     return test;
   });
+}
+
+export function toHistoryEntry(
+  result: RunTestResult,
+  source: string,
+  at = new Date(),
+  gitInfo?: GitInfo & { dirty?: boolean },
+): HistoryEntry {
+  const tests = toHistoryTests((result.outcomes ?? []).slice(0, MAX_TESTS_PER_ENTRY));
   return {
     v: 1,
     at: at.toISOString(),

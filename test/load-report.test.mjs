@@ -312,3 +312,53 @@ test('loading a run again keeps no file that the newest artifact does not have',
     assert.ok(await findReport(first.dir));
   });
 });
+
+test('baseline says whether the fix held between two attempts of one run', async () => {
+  const state = { attempt: 1, artifacts: [{ name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }] };
+  await fakeGithubRun(state, async (root) => {
+    const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+    const call = async (args) => {
+      const result = await loadReportTool.handler(args, ctx);
+      return { text: result.content[0].text, isError: result.isError === true, data: result.structuredContent };
+    };
+    assert.equal((await call({ report: RUN_123 })).isError, false);
+
+    state.attempt = 2;
+    state.artifacts.push({ name: 'report', created_at: '2026-12-02T10:00:00Z', files: [['results.json', JSON.stringify(passingReport())]] });
+    const held = await call({ report: RUN_123, baseline: `${RUN_123}/attempts/1` });
+    assert.equal(held.isError, false, held.text);
+    assert.match(held.text, /### Compared with the baseline/);
+    assert.match(held.text, /adds an item.*\|.*fixed/);
+    assert.deepEqual(held.data.comparison.newFailures, []);
+    assert.deepEqual(held.data.comparison.verdicts.map((v) => v.verdict), ['fixed']);
+    assert.equal(ctx.store.lastRun.result.failures.length, 0, 'the last run is the report, not the baseline');
+
+    const same = await call({ report: RUN_123, baseline: RUN_123 });
+    assert.equal(same.isError, true);
+    assert.match(same.text, /\/attempts\/1/);
+  });
+});
+
+test('an attempt that was never loaded says to load it before re-running', async () => {
+  const state = { attempt: 3, artifacts: [{ name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }] };
+  await fakeGithubRun(state, async (root) => {
+    const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+    const result = await loadReportTool.handler({ report: RUN_123, baseline: `${RUN_123}/attempts/2` }, ctx);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /attempt 2/i);
+    assert.match(result.content[0].text, /before re-running/);
+    assert.ok(!ctx.store.lastRun, "nothing was loaded");
+  });
+});
+
+test('baseline takes a report file too, and lists new failures', async () => {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'pw-load-')));
+  writeFileSync(path.join(root, 'before.json'), JSON.stringify(passingReport()));
+  writeFileSync(path.join(root, 'after.json'), JSON.stringify(ciReport()));
+  const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+  const result = await loadReportTool.handler({ report: 'after.json', baseline: 'before.json' }, ctx);
+  assert.match(result.content[0].text, /New failures/);
+  assert.equal(result.structuredContent.comparison.newFailures.length, 1);
+  const outside = await loadReportTool.handler({ report: 'after.json', baseline: '../x.json' }, ctx);
+  assert.equal(outside.isError, true);
+});

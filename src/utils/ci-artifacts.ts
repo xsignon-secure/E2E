@@ -18,7 +18,7 @@ import { readZipEntries } from './trace-reader.js';
 import { assertUrlAllowed } from './url-policy.js';
 
 export type CiRunRef =
-  | { provider: 'github'; owner: string; repo: string; runId: string; api: string }
+  | { provider: 'github'; owner: string; repo: string; runId: string; /** From a URL ending in /attempts/<n>. */ attempt?: number; api: string }
   | { provider: 'gitlab'; project: string; jobId: string; api: string };
 
 const MAX_ARTIFACTS = 10;
@@ -32,7 +32,8 @@ export function parseCiRunRef(input: string): CiRunRef | undefined {
   if (gh) {
     const host = gh[1];
     const api = process.env.PW_MCP_GITHUB_API ?? (host && host !== 'github.com' ? `https://${host}/api/v3` : 'https://api.github.com');
-    return { provider: 'github', owner: gh[2], repo: gh[3], runId: gh[4], api: api.replace(/\/+$/, '') };
+    const attempt = /\/runs\/\d+\/attempts\/(\d+)/i.exec(text)?.[1];
+    return { provider: 'github', owner: gh[2], repo: gh[3], runId: gh[4], ...(attempt ? { attempt: Number(attempt) } : {}), api: api.replace(/\/+$/, '') };
   }
   const gl = /^https?:\/\/([^/]+)\/(.+?)\/-\/jobs\/(\d+)(?:[/?#].*)?$/i.exec(text) ?? /^gitlab:\/\/()(.+?)\/(?:-\/)?jobs\/(\d+)$/i.exec(text);
   if (gl) {
@@ -229,12 +230,32 @@ function newestPerName<T extends { name: string; created_at?: string }>(artifact
   return [...newest.values()];
 }
 
+/**
+ * An earlier attempt of a run that was re-run since. GitHub lists the
+ * artifacts of all attempts together, so only the copy unpacked while that
+ * attempt was the latest is certain to be its own.
+ */
+async function loadedAttempt(runId: string, attempt: number, run: { run_attempt?: number; head_sha?: string; head_branch?: string; html_url?: string }, root: string): Promise<FetchedRun> {
+  if (attempt > (run.run_attempt ?? 0)) {
+    throw new PlaywrightMcpError(`Run ${runId} has no attempt ${attempt}; the latest is ${run.run_attempt}`, 'INVALID_INPUT');
+  }
+  const dir = runDir(root, `github-${runId}-${attempt}`);
+  const info = await stat(toNativePath(dir)).catch(() => null);
+  if (!info?.isDirectory()) {
+    throw new PlaywrightMcpError(`Attempt ${attempt} of run ${runId} was not loaded while it was the latest`, 'REPORT_MISSING', {
+      hint: 'To compare two attempts, load the run with load-report before re-running it. Now: compare with another run, or download that attempt\'s report from the run page and pass its path.',
+    });
+  }
+  return { dir, artifacts: [`attempt ${attempt}, loaded earlier`], attempt, commit: run.head_sha, branch: run.head_branch, url: `${(run.html_url ?? '').replace(/\/attempts\/\d+$/, '')}/attempts/${attempt}` };
+}
+
 /** Download the run's Playwright artifacts into the project and return where they are. */
 export async function fetchCiRun(ref: CiRunRef, root: string, signal?: AbortSignal): Promise<FetchedRun> {
   const { header } = token(ref);
   if (ref.provider === 'github') {
     const base = `${ref.api}/repos/${ref.owner}/${ref.repo}/actions/runs/${ref.runId}`;
     const run = await getJson<{ run_attempt?: number; head_sha?: string; head_branch?: string; html_url?: string }>(base, header, signal);
+    if (ref.attempt && run.run_attempt && ref.attempt !== run.run_attempt) return loadedAttempt(ref.runId, ref.attempt, run, root);
     const list = await getJson<{ artifacts?: Array<{ name: string; created_at?: string; size_in_bytes?: number; expired?: boolean; archive_download_url: string }> }>(`${base}/artifacts?per_page=100`, header, signal);
     const live = newestPerName((list.artifacts ?? []).filter((a) => !a.expired));
     if (live.length === 0) {

@@ -17,7 +17,9 @@ import { PlaywrightMcpError } from '../types/index.js';
 import type { GitInfo, RunTestResult, ToolContext, ToolResponse } from '../types/index.js';
 import { parseReportJson } from '../utils/report-parser.js';
 import { childEnv, resolvePlaywrightCli, runProcess } from '../utils/playwright-runner.js';
-import { recordRun } from '../utils/run-history.js';
+import { recordRun, toHistoryTests } from '../utils/run-history.js';
+import { compareRuns } from '../utils/compare-runs.js';
+import type { FixVerdict, RunComparison } from '../utils/compare-runs.js';
 import { serverlessChromiumEnabled } from '../utils/serverless-chromium.js';
 import { fetchCiRun, findReport, parseCiRunRef } from '../utils/ci-artifacts.js';
 import type { FetchedRun } from '../utils/ci-artifacts.js';
@@ -30,7 +32,7 @@ import {
   tempFilePath,
   toNativePath,
 } from '../utils/path-utils.js';
-import { guard, resolveProjectRoot, toolText } from './shared.js';
+import { guard, markdownCell, resolveProjectRoot, toolText } from './shared.js';
 import { renderRunResult } from './run-test.js';
 
 const MAX_REPORT_BYTES = 200_000_000;
@@ -39,6 +41,10 @@ const loadReportInput = z.object({
   report: z
     .string()
     .describe('JSON report or blob-report folder inside the project, or a GitHub Actions run / GitLab job URL (needs GITHUB_TOKEN / GITLAB_TOKEN)'),
+  baseline: z
+    .string()
+    .optional()
+    .describe('An earlier run to compare with, in the same forms: says for each test that failed there whether it is fixed now. For a re-run of one GitHub run, its URL ending in /attempts/<n>'),
   traceDirs: z
     .array(z.string())
     .max(10)
@@ -92,6 +98,110 @@ async function mergeBlobReports(dir: string, root: string, ctx: ToolContext, tim
   return raw;
 }
 
+interface LoadedReport {
+  parsed: ReturnType<typeof parseReportJson>;
+  reportPath: string;
+  isFolder: boolean;
+  /** Where it came from, for the result. */
+  source: string;
+  traceDirs: string[];
+  fetched?: FetchedRun;
+}
+
+/** Read one report: a file, a folder of blob reports or a CI run URL. */
+async function readReport(input: string, givenTraceDirs: string[] | undefined, root: string, ctx: ToolContext, timeoutMs: number | undefined): Promise<LoadedReport> {
+  let fetched: FetchedRun | undefined;
+  let reportArg = input.trim();
+  const ciRef = parseCiRunRef(reportArg);
+  if (ciRef) {
+    if (serverlessChromiumEnabled()) {
+      throw new PlaywrightMcpError('Loading a CI run by URL is not available on this server', 'INVALID_INPUT', {
+        hint: 'Run playwright-e2e-mcp locally (npx playwright-e2e-mcp) to download CI artifacts into your checkout.',
+      });
+    }
+    fetched = await fetchCiRun(ciRef, root, ctx.signal);
+    const found = await findReport(fetched.dir);
+    if (!found) {
+      throw new PlaywrightMcpError(`No Playwright report in the run's artifacts (${fetched.artifacts.join(', ')})`, 'REPORT_MISSING', {
+        hint: 'Add the json reporter in CI (reporter: [["json", { outputFile: "results.json" }]]) or upload blob-report/, and upload it with the test-results/ folder.',
+      });
+    }
+    reportArg = found;
+  } else if (/^(https?|github|gitlab):\/\//i.test(reportArg)) {
+    throw new PlaywrightMcpError('Unrecognised CI URL', 'INVALID_INPUT', {
+      hint: 'Pass a GitHub Actions run URL (…/actions/runs/<id>) or a GitLab job URL (…/-/jobs/<id>), or a report path inside the project.',
+    });
+  }
+  const reportPath = normalizePath(sanitizeUserPath(reportArg, root));
+  await assertRealPathInside(reportPath, root);
+  const info = await stat(toNativePath(reportPath)).catch(() => null);
+  if (!info) {
+    throw new PlaywrightMcpError(`Report not found: ${relativeToRoot(root, reportPath)}`, 'REPORT_MISSING', {
+      hint: 'Download the CI artifact into the project first, e.g. `gh run download <run-id> -n playwright-report -D ci-artifacts`.',
+    });
+  }
+
+  let raw: string;
+  let source: string;
+  if (info.isDirectory()) {
+    raw = await mergeBlobReports(reportPath, root, ctx, timeoutMs ?? 120_000);
+    source = `merged blob reports in \`${relativeToRoot(root, reportPath)}\``;
+  } else {
+    if (info.size > MAX_REPORT_BYTES) {
+      throw new PlaywrightMcpError(`Report is too large (${Math.round(info.size / 1_000_000)} MB)`, 'INVALID_PATH');
+    }
+    raw = await readFile(toNativePath(reportPath), 'utf8');
+    source = `\`${relativeToRoot(root, reportPath)}\``;
+  }
+  if (fetched) source += ` (downloaded from ${fetched.url || 'CI'}: ${fetched.artifacts.join(', ')})`;
+
+  const traceDirs: string[] = [];
+  for (const dir of givenTraceDirs ?? (fetched ? [fetched.dir] : [parentOf(reportPath), parentOf(parentOf(reportPath))])) {
+    const resolved = normalizePath(givenTraceDirs ? sanitizeUserPath(dir, root) : resolvePath(root, dir));
+    try {
+      await assertRealPathInside(resolved, root);
+      traceDirs.push(resolved);
+    } catch {
+      if (givenTraceDirs) throw new PlaywrightMcpError(`traceDirs entry is outside the project: ${dir}`, 'INVALID_PATH');
+    }
+  }
+
+  const parsed = parseReportJson(raw, root, undefined, { traceDirs });
+  if (parsed.parseError) {
+    throw new PlaywrightMcpError(parsed.parseError, 'REPORT_MISSING', {
+      hint: 'Pass the file written by the json reporter (`reporter: [["json", { outputFile: "results.json" }]]`), or a folder of blob-report zips.',
+    });
+  }
+  return { parsed, reportPath, isFolder: info.isDirectory(), source, traceDirs, fetched };
+}
+
+const VERDICT_TEXT: Readonly<Record<FixVerdict, string>> = {
+  fixed: '✅ fixed',
+  'still-failing': '❌ still failing',
+  'changed-failure': '❌ fails with another error',
+  flaky: '⚠️ passed only on a retry',
+  'not-run': '⚪ did not run (skipped, renamed or deleted)',
+};
+
+const MAX_COMPARED = 50;
+
+function renderComparison(comparison: RunComparison, source: string): string[] {
+  const lines = ['', '### Compared with the baseline', '', `**Baseline:** ${source}`, ''];
+  const { verdicts, newFailures } = comparison;
+  if (verdicts.length === 0) lines.push('Nothing failed in the baseline.');
+  else {
+    const fixed = verdicts.filter((v) => v.verdict === 'fixed').length;
+    lines.push(`**${fixed} of ${verdicts.length}** test${verdicts.length === 1 ? '' : 's'} that failed there ${fixed === 1 ? 'is' : 'are'} fixed.`, '', '| Failed in the baseline | Now |', '| --- | --- |');
+    for (const { test, verdict } of verdicts.slice(0, MAX_COMPARED)) lines.push(`| ${markdownCell(test)} | ${VERDICT_TEXT[verdict]} |`);
+    if (verdicts.length > MAX_COMPARED) lines.push('', `… and ${verdicts.length - MAX_COMPARED} more.`);
+  }
+  if (newFailures.length > 0) {
+    lines.push('', `**New failures (${newFailures.length}):** these did not fail in the baseline.`, ...newFailures.slice(0, MAX_COMPARED).map((test) => `- ${test}`));
+    if (newFailures.length > MAX_COMPARED) lines.push(`- … and ${newFailures.length - MAX_COMPARED} more`);
+  }
+  return lines;
+}
+
 export const loadReportTool = {
   name: 'load-report',
   description:
@@ -105,68 +215,14 @@ export const loadReportTool = {
         });
       }
       const root = await resolveProjectRoot(args.projectRoot, ctx);
-      let fetched: FetchedRun | undefined;
-      let reportArg = args.report.trim();
-      const ciRef = parseCiRunRef(reportArg);
-      if (ciRef) {
-        if (serverlessChromiumEnabled()) {
-          throw new PlaywrightMcpError('Loading a CI run by URL is not available on this server', 'INVALID_INPUT', {
-            hint: 'Run playwright-e2e-mcp locally (npx playwright-e2e-mcp) to download CI artifacts into your checkout.',
-          });
-        }
-        fetched = await fetchCiRun(ciRef, root, ctx.signal);
-        const found = await findReport(fetched.dir);
-        if (!found) {
-          throw new PlaywrightMcpError(`No Playwright report in the run's artifacts (${fetched.artifacts.join(', ')})`, 'REPORT_MISSING', {
-            hint: 'Add the json reporter in CI (reporter: [["json", { outputFile: "results.json" }]]) or upload blob-report/, and upload it with the test-results/ folder.',
-          });
-        }
-        reportArg = found;
-      } else if (/^(https?|github|gitlab):\/\//i.test(reportArg)) {
-        throw new PlaywrightMcpError('Unrecognised CI URL', 'INVALID_INPUT', {
-          hint: 'Pass a GitHub Actions run URL (…/actions/runs/<id>) or a GitLab job URL (…/-/jobs/<id>), or a report path inside the project.',
+      const report = await readReport(args.report, args.traceDirs, root, ctx, args.timeoutMs);
+      const baseline = args.baseline ? await readReport(args.baseline, undefined, root, ctx, args.timeoutMs) : undefined;
+      if (baseline && baseline.reportPath === report.reportPath) {
+        throw new PlaywrightMcpError('baseline and report are the same run', 'INVALID_INPUT', {
+          hint: 'For a GitHub run that was re-run, pass its URL ending in /attempts/1 (the attempt before the re-run) as baseline. Otherwise pass the run that failed.',
         });
       }
-      const reportPath = normalizePath(sanitizeUserPath(reportArg, root));
-      await assertRealPathInside(reportPath, root);
-      const info = await stat(toNativePath(reportPath)).catch(() => null);
-      if (!info) {
-        throw new PlaywrightMcpError(`Report not found: ${relativeToRoot(root, reportPath)}`, 'REPORT_MISSING', {
-          hint: 'Download the CI artifact into the project first, e.g. `gh run download <run-id> -n playwright-report -D ci-artifacts`.',
-        });
-      }
-
-      let raw: string;
-      let source: string;
-      if (info.isDirectory()) {
-        raw = await mergeBlobReports(reportPath, root, ctx, args.timeoutMs ?? 120_000);
-        source = `merged blob reports in \`${relativeToRoot(root, reportPath)}\``;
-      } else {
-        if (info.size > MAX_REPORT_BYTES) {
-          throw new PlaywrightMcpError(`Report is too large (${Math.round(info.size / 1_000_000)} MB)`, 'INVALID_PATH');
-        }
-        raw = await readFile(toNativePath(reportPath), 'utf8');
-        source = `\`${relativeToRoot(root, reportPath)}\``;
-      }
-      if (fetched) source += ` (downloaded from ${fetched.url || 'CI'}: ${fetched.artifacts.join(', ')})`;
-
-      const traceDirs: string[] = [];
-      for (const dir of args.traceDirs ?? (fetched ? [fetched.dir] : [parentOf(reportPath), parentOf(parentOf(reportPath))])) {
-        const resolved = normalizePath(args.traceDirs ? sanitizeUserPath(dir, root) : resolvePath(root, dir));
-        try {
-          await assertRealPathInside(resolved, root);
-          traceDirs.push(resolved);
-        } catch {
-          if (args.traceDirs) throw new PlaywrightMcpError(`traceDirs entry is outside the project: ${dir}`, 'INVALID_PATH');
-        }
-      }
-
-      const parsed = parseReportJson(raw, root, undefined, { traceDirs });
-      if (parsed.parseError) {
-        throw new PlaywrightMcpError(parsed.parseError, 'REPORT_MISSING', {
-          hint: 'Pass the file written by the json reporter (`reporter: [["json", { outputFile: "results.json" }]]`), or a folder of blob-report zips.',
-        });
-      }
+      const { fetched, reportPath, isFolder, source, traceDirs, parsed } = report;
 
       const git: GitInfo = {
         ...parsed.git,
@@ -192,7 +248,7 @@ export const loadReportTool = {
         stdoutTail: '',
         stderrTail: '',
         truncatedOutput: false,
-        reportPath: info.isDirectory() ? undefined : toNativePath(reportPath),
+        reportPath: isFolder ? undefined : toNativePath(reportPath),
         command: `load-report ${relativeToRoot(root, reportPath)}`,
         imported: { reportPath, traceDirs, git: Object.keys(git).length > 0 ? git : undefined },
       };
@@ -217,11 +273,13 @@ export const loadReportTool = {
             : `**Traces:** found for ${withTrace} of ${parsed.failures.length} failure(s). Unpack the job's test-results artifact into the project and pass its folder as \`traceDirs\` to see the DOM at failure.`,
         );
       }
+      const comparison = baseline ? compareRuns(toHistoryTests(baseline.parsed.outcomes), toHistoryTests(parsed.outcomes)) : undefined;
+      if (baseline && comparison) lines.push(...renderComparison(comparison, baseline.source), '');
       lines.push(
         recorded ? '**History:** recorded; `analyze-history` now includes this run.' : '**History:** not recorded.',
         '',
         '> This run is now the last run: **get-failure**, **suggest-fix** (which re-runs the fix locally) and **diagnose-flaky** work on it.',
       );
-      return toolText(lines.join('\n'));
+      return toolText(lines.join('\n'), comparison ? { comparison } : undefined);
     }),
 };
