@@ -1,31 +1,36 @@
 /**
- * Fetch a CI run's Playwright artifacts straight from GitHub Actions or
- * GitLab CI, so `load-report` can take a run URL instead of a folder the user
+ * Fetch a CI run's Playwright artifacts straight from GitHub Actions, GitLab
+ * CI, CircleCI or Azure DevOps, so `load-report` can take a run URL instead of a folder the user
  * downloaded by hand. Only runs when the user passes such a URL, with their
- * own token from the environment (GITHUB_TOKEN / GH_TOKEN, GITLAB_TOKEN):
+ * own token from the environment (GITHUB_TOKEN / GH_TOKEN, GITLAB_TOKEN, CIRCLECI_TOKEN,
+ * AZURE_DEVOPS_TOKEN):
  * nothing is fetched otherwise.
  *
  * Artifacts are unpacked under <project>/.playwright-e2e-mcp/ci/<run>/, then
  * the JSON report (or the folder of blob reports) is found in them.
  */
 
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { PlaywrightMcpError } from '../types/index.js';
-import { ensureDataDir, HISTORY_DIR } from './run-history.js';
-import { assertRealPathInside, normalizePath, toNativePath } from './path-utils.js';
-import { readZipEntries } from './trace-reader.js';
-import { assertUrlAllowed } from './url-policy.js';
+import { emptyRunDir, folderName, getBytes, getJson, MAX_ARTIFACTS, MAX_DOWNLOAD_BYTES, runDir, unzipInto, WANTED } from './ci-http.js';
+import type { FetchedRun } from './ci-http.js';
+import { AZURE_API, fetchAzureBuild, parseAzureUrl } from './ci-providers/azure.js';
+import type { AzureRef } from './ci-providers/azure.js';
+import { CIRCLECI_API, fetchCircleCiJob, parseCircleCiUrl } from './ci-providers/circleci.js';
+import type { CircleCiRef } from './ci-providers/circleci.js';
+import { toNativePath } from './path-utils.js';
+
+export { getJson, readCapped, unzipInto } from './ci-http.js';
+export type { FetchedRun } from './ci-http.js';
 
 export type CiRunRef =
   | { provider: 'github'; owner: string; repo: string; runId: string; /** From a URL ending in /attempts/<n>. */ attempt?: number; api: string }
-  | { provider: 'gitlab'; project: string; jobId: string; api: string };
+  | { provider: 'gitlab'; project: string; jobId: string; api: string }
+  | CircleCiRef
+  | AzureRef;
 
-const MAX_ARTIFACTS = 10;
-const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
-const WANTED = /playwright|report|blob|test-results|results|trace|e2e/i;
 
-/** Recognise a GitHub Actions run or GitLab job URL (or the github:// / gitlab:// shorthands). */
+/** Recognise a GitHub Actions run, GitLab job, CircleCI job or Azure DevOps build URL (or the github:// / gitlab:// shorthands). */
 export function parseCiRunRef(input: string): CiRunRef | undefined {
   const text = input.trim();
   const gh = /^https?:\/\/([^/]+)\/([\w.-]+)\/([\w.-]+)\/actions\/runs\/(\d+)(?:[/?#].*)?$/i.exec(text) ?? /^github:\/\/()([\w.-]+)\/([\w.-]+)\/(?:actions\/)?runs\/(\d+)$/i.exec(text);
@@ -40,7 +45,7 @@ export function parseCiRunRef(input: string): CiRunRef | undefined {
     const api = process.env.PW_MCP_GITLAB_API ?? `https://${gl[1] || 'gitlab.com'}/api/v4`;
     return { provider: 'gitlab', project: gl[2], jobId: gl[3], api: api.replace(/\/+$/, '') };
   }
-  return undefined;
+  return parseCircleCiUrl(text) ?? parseAzureUrl(text);
 }
 
 /**
@@ -51,8 +56,8 @@ export function parseCiRunRef(input: string): CiRunRef | undefined {
  * never receive the user's token.
  */
 export function trustedCiOrigins(env: NodeJS.ProcessEnv = process.env): Set<string> {
-  const origins = new Set(['https://api.github.com', 'https://gitlab.com']);
-  for (const value of [env.PW_MCP_GITHUB_API, env.PW_MCP_GITLAB_API]) {
+  const origins = new Set(['https://api.github.com', 'https://gitlab.com', new URL(CIRCLECI_API).origin, new URL(AZURE_API).origin]);
+  for (const value of [env.PW_MCP_GITHUB_API, env.PW_MCP_GITLAB_API, env.PW_MCP_CIRCLECI_API, env.PW_MCP_AZURE_API]) {
     if (!value) continue;
     try {
       origins.add(new URL(value).origin);
@@ -95,131 +100,22 @@ export function ciToken(ref: CiRunRef, purpose: 'download' | 'rerun' = 'download
     }
     return { header: { authorization: `Bearer ${value}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' } };
   }
+  if (ref.provider === 'circleci') {
+    const token = process.env.CIRCLECI_TOKEN;
+    if (token) return { header: { 'circle-token': token } };
+    throw new PlaywrightMcpError('Downloading CircleCI artifacts needs a token', 'INVALID_INPUT', { hint: 'Set CIRCLECI_TOKEN (a personal API token) where the MCP server starts, or download the artifacts yourself.' });
+  }
+  if (ref.provider === 'azure') {
+    const token = process.env.AZURE_DEVOPS_TOKEN;
+    if (token) return { header: { authorization: `Basic ${Buffer.from(`:${token}`).toString('base64')}` } };
+    throw new PlaywrightMcpError('Downloading Azure DevOps artifacts needs a token', 'INVALID_INPUT', { hint: 'Set AZURE_DEVOPS_TOKEN (a personal access token with Build: Read) where the MCP server starts, or download the artifacts yourself.' });
+  }
   const value = process.env.GITLAB_TOKEN;
   if (value) return { header: { 'private-token': value } };
   if (process.env.CI_JOB_TOKEN && !rerun) return { header: { 'job-token': process.env.CI_JOB_TOKEN } };
   throw new PlaywrightMcpError(`${rerun ? 'Retrying a GitLab job' : 'Downloading GitLab job artifacts'} needs a token`, 'INVALID_INPUT', {
     hint: rerun ? 'Set GITLAB_TOKEN (a personal or project access token with the api scope) where the MCP server starts.' : 'Set GITLAB_TOKEN (a personal or project access token with read_api) where the MCP server starts, or download the artifacts yourself.',
   });
-}
-
-const MAX_REDIRECTS = 5;
-
-/**
- * fetch, following redirects by hand: every hop passes the address guard,
- * and the auth headers go only to the origin they were meant for (fetch
- * strips Authorization on a cross-origin redirect, but not GitLab's
- * PRIVATE-TOKEN / JOB-TOKEN, and artifact downloads redirect to storage).
- */
-async function request(url: string, header: Record<string, string>, signal?: AbortSignal): Promise<Response> {
-  const authOrigin = new URL(url).origin;
-  let target = url;
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    await assertUrlAllowed(target);
-    const current = new URL(target);
-    const response = await fetch(target, { headers: current.origin === authOrigin ? header : {}, signal, redirect: 'manual' });
-    const location = response.headers.get('location');
-    if (response.status >= 300 && response.status < 400 && location) {
-      const next = new URL(location, target);
-      if (next.protocol !== current.protocol && next.protocol !== 'https:') {
-        throw new PlaywrightMcpError('The CI server redirected to a non-https address', 'REPORT_MISSING');
-      }
-      target = next.toString();
-      continue;
-    }
-    return response;
-  }
-  throw new PlaywrightMcpError('The CI server redirected too many times', 'REPORT_MISSING');
-}
-
-export async function getJson<T>(url: string, header: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  const response = await request(url, header, signal);
-  if (!response.ok) {
-    throw new PlaywrightMcpError(`CI API answered ${response.status} for ${url.replace(/\?.*$/, '')}`, 'REPORT_MISSING', {
-      hint: response.status === 404 || response.status === 401 || response.status === 403 ? 'Check the URL and that the token can read this repository\'s Actions / CI artifacts.' : undefined,
-    });
-  }
-  return (await response.json()) as T;
-}
-
-async function getBytes(url: string, header: Record<string, string>, signal?: AbortSignal, max = MAX_DOWNLOAD_BYTES): Promise<Buffer> {
-  const response = await request(url, header, signal);
-  if (!response.ok) throw new PlaywrightMcpError(`Artifact download answered ${response.status}`, 'REPORT_MISSING');
-  return readCapped(response, max, signal);
-}
-
-/**
- * Read a response body, refusing more than `max` bytes. Content-Length is
- * checked first, but a chunked or lying response has none, so the stream is
- * counted too and cancelled the moment it passes the cap.
- */
-export async function readCapped(response: Response, max: number, signal?: AbortSignal): Promise<Buffer> {
-  const tooLarge = (bytes: number) => new PlaywrightMcpError(`Artifact is too large (over ${Math.round(bytes / 1_000_000)} MB)`, 'REPORT_MISSING');
-  const declared = Number(response.headers.get('content-length') ?? 0);
-  if (declared > max) {
-    await response.body?.cancel().catch(() => undefined);
-    throw tooLarge(declared);
-  }
-  if (!response.body) return Buffer.alloc(0);
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    if (signal?.aborted) {
-      await reader.cancel().catch(() => undefined);
-      throw new PlaywrightMcpError('Artifact download was cancelled', 'REPORT_MISSING');
-    }
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) {
-      await reader.cancel().catch(() => undefined);
-      throw tooLarge(max);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks, total);
-}
-
-/** Unpack a zip under `dest`, refusing entries that would land outside it. Returns files written. */
-export async function unzipInto(zip: Buffer, dest: string): Promise<number> {
-  const entries = readZipEntries(zip);
-  const root = path.resolve(toNativePath(dest));
-  let written = 0;
-  for (const [name, data] of entries) {
-    if (name.endsWith('/') || name.includes('\0')) continue;
-    const target = path.resolve(root, name.replace(/\\/g, '/'));
-    if (target !== root && !target.startsWith(root + path.sep)) continue; // zip slip
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, data);
-    written += 1;
-  }
-  return written;
-}
-
-export interface FetchedRun {
-  dir: string;
-  artifacts: string[];
-  /** GitHub: which attempt of the run this is (a re-run keeps the run id). */
-  attempt?: number;
-  commit?: string;
-  branch?: string;
-  url: string;
-}
-
-/** Where a run's artifacts are unpacked: one folder per run, and per attempt on GitHub. */
-function runDir(root: string, name: string): string {
-  return normalizePath(path.join(toNativePath(root), HISTORY_DIR, 'ci', name));
-}
-
-/** An empty folder for a run, so no file of an earlier download can be read as part of it. */
-async function emptyRunDir(root: string, name: string): Promise<string> {
-  const dir = runDir(root, name);
-  await ensureDataDir(root);
-  // Checked before deleting: `ci` could be a symlink planted in the project.
-  await assertRealPathInside(dir, root);
-  await rm(toNativePath(dir), { recursive: true, force: true });
-  return dir;
 }
 
 /** A re-run uploads artifacts under the same names again: keep the newest of each. */
@@ -278,10 +174,12 @@ export async function fetchCiRun(ref: CiRunRef, root: string, signal?: AbortSign
       const sameHost = new URL(artifact.archive_download_url).origin === new URL(ref.api).origin;
       const zip = await getBytes(artifact.archive_download_url, sameHost ? header : {}, signal, MAX_DOWNLOAD_BYTES - total);
       total += zip.length;
-      await unzipInto(zip, `${dir}/${artifact.name.replace(/[^\w.-]+/g, '_')}`);
+      await unzipInto(zip, `${dir}/${folderName(artifact.name)}`);
     }
     return { dir, artifacts: picked.map((a) => a.name), attempt, commit: run.head_sha, branch: run.head_branch, url: run.html_url ?? `https://github.com/${ref.owner}/${ref.repo}/actions/runs/${ref.runId}` };
   }
+  if (ref.provider === 'circleci') return fetchCircleCiJob(ref, header, root, signal);
+  if (ref.provider === 'azure') return fetchAzureBuild(ref, header, root, signal);
   const project = encodeURIComponent(ref.project);
   const job = await getJson<{ commit?: { id?: string }; ref?: string; web_url?: string }>(`${ref.api}/projects/${project}/jobs/${ref.jobId}`, header, signal);
   const zip = await getBytes(`${ref.api}/projects/${project}/jobs/${ref.jobId}/artifacts`, header, signal);
@@ -290,11 +188,31 @@ export async function fetchCiRun(ref: CiRunRef, root: string, signal?: AbortSign
   return { dir, artifacts: ['job artifacts'], commit: job.commit?.id, branch: job.ref, url: job.web_url ?? '' };
 }
 
+const GATHERED = 'all-blob-reports';
+
+/** Shards upload their blob reports as separate artifacts; Playwright merges one folder. */
+async function gatherBlobs(dir: string, folders: string[]): Promise<string> {
+  const target = `${dir}/${GATHERED}`;
+  await mkdir(toNativePath(target), { recursive: true });
+  for (const [index, folder] of folders.entries()) {
+    for (const name of await readdir(toNativePath(folder))) {
+      // Two jobs can both have a report-1.zip.
+      if (/^report.*\.zip$/.test(name)) await copyFile(toNativePath(`${folder}/${name}`), toNativePath(`${target}/report-${index + 1}-${name}`));
+    }
+  }
+  return target;
+}
+
 /**
  * The report to load from unpacked artifacts: a Playwright JSON report
  * (results.json first), else the folder holding blob-report zips.
  */
 export async function findReport(dir: string): Promise<string | undefined> {
+  return (await findReports(dir)).report;
+}
+
+/** findReport, and the other JSON reports that were there: shards that each wrote their own. */
+export async function findReports(dir: string): Promise<{ report?: string; others: string[] }> {
   const jsons: string[] = [];
   const blobDirs = new Set<string>();
   const walk = async (current: string, depth: number): Promise<void> => {
@@ -302,18 +220,21 @@ export async function findReport(dir: string): Promise<string | undefined> {
     const entries = await readdir(toNativePath(current), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       const full = `${current}/${entry.name}`;
+      if (entry.name === GATHERED && current === dir) continue;
       if (entry.isDirectory()) await walk(full, depth + 1);
       else if (entry.name.endsWith('.json') && !entry.name.startsWith('.')) jsons.push(full);
       else if (/^report.*\.zip$/.test(entry.name)) blobDirs.add(current);
     }
   };
   await walk(dir, 0);
-  jsons.sort((a, b) => Number(/results\.json$|report\.json$/.test(b)) - Number(/results\.json$|report\.json$/.test(a)));
+  const reports: string[] = [];
+  jsons.sort().sort((a, b) => Number(/results\.json$|report\.json$/.test(b)) - Number(/results\.json$|report\.json$/.test(a)));
   for (const file of jsons) {
     const info = await stat(toNativePath(file)).catch(() => null);
     if (!info || info.size > 200_000_000) continue;
     const head = (await readFile(toNativePath(file), 'utf8').catch(() => '')).slice(0, 4_000_000);
-    if (/"suites"\s*:/.test(head) && /"config"\s*:/.test(head)) return file;
+    if (/"suites"\s*:/.test(head) && /"config"\s*:/.test(head)) reports.push(file);
   }
-  return [...blobDirs][0];
+  if (reports.length > 0) return { report: reports[0], others: reports.slice(1) };
+  return { report: blobDirs.size > 1 ? await gatherBlobs(dir, [...blobDirs].sort()) : [...blobDirs][0], others: [] };
 }

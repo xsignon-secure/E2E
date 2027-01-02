@@ -21,7 +21,7 @@ import { recordRun, toHistoryTests } from '../utils/run-history.js';
 import { compareRuns } from '../utils/compare-runs.js';
 import type { FixVerdict, RunComparison } from '../utils/compare-runs.js';
 import { serverlessChromiumEnabled } from '../utils/serverless-chromium.js';
-import { fetchCiRun, findReport, parseCiRunRef } from '../utils/ci-artifacts.js';
+import { fetchCiRun, findReports, parseCiRunRef } from '../utils/ci-artifacts.js';
 import type { FetchedRun } from '../utils/ci-artifacts.js';
 import {
   assertRealPathInside,
@@ -40,7 +40,7 @@ const MAX_REPORT_BYTES = 200_000_000;
 const loadReportInput = z.object({
   report: z
     .string()
-    .describe('JSON report or blob-report folder inside the project, or a GitHub Actions run / GitLab job URL (needs GITHUB_TOKEN / GITLAB_TOKEN)'),
+    .describe('JSON report or blob-report folder inside the project, or a GitHub Actions run, GitLab job, CircleCI job or Azure DevOps build URL (needs GITHUB_TOKEN, GITLAB_TOKEN, CIRCLECI_TOKEN or AZURE_DEVOPS_TOKEN)'),
   baseline: z
     .string()
     .optional()
@@ -111,6 +111,7 @@ interface LoadedReport {
 /** Read one report: a file, a folder of blob reports or a CI run URL. */
 async function readReport(input: string, givenTraceDirs: string[] | undefined, root: string, ctx: ToolContext, timeoutMs: number | undefined): Promise<LoadedReport> {
   let fetched: FetchedRun | undefined;
+  let others: string[] = [];
   let reportArg = input.trim();
   const ciRef = parseCiRunRef(reportArg);
   if (ciRef) {
@@ -120,7 +121,8 @@ async function readReport(input: string, givenTraceDirs: string[] | undefined, r
       });
     }
     fetched = await fetchCiRun(ciRef, root, ctx.signal);
-    const found = await findReport(fetched.dir);
+    const { report: found, others: rest } = await findReports(fetched.dir);
+    others = rest;
     if (!found) {
       throw new PlaywrightMcpError(`No Playwright report in the run's artifacts (${fetched.artifacts.join(', ')})`, 'REPORT_MISSING', {
         hint: 'Add the json reporter in CI (reporter: [["json", { outputFile: "results.json" }]]) or upload blob-report/, and upload it with the test-results/ folder.',
@@ -129,7 +131,7 @@ async function readReport(input: string, givenTraceDirs: string[] | undefined, r
     reportArg = found;
   } else if (/^(https?|github|gitlab):\/\//i.test(reportArg)) {
     throw new PlaywrightMcpError('Unrecognised CI URL', 'INVALID_INPUT', {
-      hint: 'Pass a GitHub Actions run URL (…/actions/runs/<id>) or a GitLab job URL (…/-/jobs/<id>), or a report path inside the project.',
+      hint: 'Pass a GitHub Actions run URL (…/actions/runs/<id>) a GitLab job URL (…/-/jobs/<id>), a CircleCI job URL (…/jobs/<number>), an Azure DevOps build URL (…/_build/results?buildId=<id>), or a report path inside the project.',
     });
   }
   const reportPath = normalizePath(sanitizeUserPath(reportArg, root));
@@ -154,6 +156,10 @@ async function readReport(input: string, givenTraceDirs: string[] | undefined, r
     source = `\`${relativeToRoot(root, reportPath)}\``;
   }
   if (fetched) source += ` (downloaded from ${fetched.url || 'CI'}: ${fetched.artifacts.join(', ')})`;
+  if (others.length > 0) {
+    const named = others.slice(0, 5).map((file) => `\`${relativeToRoot(root, file)}\``).join(', ');
+    source += `\n\n> ⚠️ ${others.length} other JSON report${others.length === 1 ? '' : 's'} in the artifacts ${others.length === 1 ? 'was' : 'were'} not loaded: ${named}${others.length > 5 ? ', …' : ''}. If the job is sharded, upload blob reports instead: they are loaded together.`;
+  }
 
   const traceDirs: string[] = [];
   for (const dir of givenTraceDirs ?? (fetched ? [fetched.dir] : [parentOf(reportPath), parentOf(parentOf(reportPath))])) {
@@ -205,7 +211,7 @@ function renderComparison(comparison: RunComparison, source: string): string[] {
 export const loadReportTool = {
   name: 'load-report',
   description:
-    "Load a Playwright run that happened elsewhere (a CI job's JSON report, a folder of blob reports from shards, or a GitHub Actions / GitLab CI run URL) so get-failure, suggest-fix and diagnose-flaky work on it like a local run. CI paths are mapped onto this checkout and traces are found in the unpacked test-results artifact; the run is recorded in the history with its commit.",
+    "Load a Playwright run that happened elsewhere (a CI job's JSON report, a folder of blob reports from shards, or a GitHub Actions, GitLab CI, CircleCI or Azure DevOps run URL) so get-failure, suggest-fix and diagnose-flaky work on it like a local run. CI paths are mapped onto this checkout and traces are found in the unpacked test-results artifact; the run is recorded in the history with its commit.",
   inputSchema: loadReportSchema,
   handler: async (args: LoadReportInput, ctx: ToolContext): Promise<ToolResponse> =>
     guard('load-report', async () => {

@@ -651,7 +651,7 @@ the lockfile changed in the range (every step uses your current dependencies).
 
 | Argument | Type | Description |
 | --- | --- | --- |
-| `report` | string | A Playwright JSON report inside the project (e.g. `ci-artifacts/results.json`), a folder of blob-report zips from sharded jobs (merged with the project's `playwright merge-reports`), or a CI run URL: `https://github.com/<owner>/<repo>/actions/runs/<id>` or `https://<gitlab-host>/<group>/<project>/-/jobs/<id>` (required) |
+| `report` | string | A Playwright JSON report inside the project (e.g. `ci-artifacts/results.json`), a folder of blob-report zips from sharded jobs (merged with the project's `playwright merge-reports`), or a CI run URL: `https://github.com/<owner>/<repo>/actions/runs/<id>` `https://<gitlab-host>/<group>/<project>/-/jobs/<id>`, `https://app.circleci.com/pipelines/…/jobs/<number>` or `https://dev.azure.com/<org>/<project>/_build/results?buildId=<id>` (required) |
 | `baseline` | string | An earlier run to compare with, in the same forms as `report`: answers "did the fix hold?" (0.20.0+) |
 | `traceDirs` | string[] | Folders inside the project where the job's `test-results` artifact was unpacked (default: the report's folder and its parent) |
 | `commit` / `branch` | string | Override what the report's metadata says (Playwright records it with `captureGitInfo` or on CI) |
@@ -664,12 +664,14 @@ Given a run URL, it downloads the run's report-like artifacts (names containing
 before each download), finds the JSON report or blob reports in them, and takes the
 commit, branch and run link from the CI API. It needs a token with read access, set where the
 server starts: `GITHUB_TOKEN` or `GH_TOKEN` (e.g. `GITHUB_TOKEN=$(gh auth token)`), or
-`GITLAB_TOKEN` (`read_api`) / `CI_JOB_TOKEN`. The token is only sent to github.com and
-gitlab.com, to the API set in `PW_MCP_GITHUB_API` / `PW_MCP_GITLAB_API`, or to a GitHub
+`GITLAB_TOKEN` (`read_api`) / `CI_JOB_TOKEN`, `CIRCLECI_TOKEN` (a personal API token) or
+`AZURE_DEVOPS_TOKEN` (a personal access token with Build: Read). The token is only sent to
+github.com, gitlab.com, circleci.com (and its artifact host) or dev.azure.com, to the API set in `PW_MCP_GITHUB_API` / `PW_MCP_GITLAB_API`, or to a GitHub
 Enterprise or self-managed GitLab host you list in `PW_MCP_CI_HOSTS` (comma separated, e.g.
 `PW_MCP_CI_HOSTS=github.acme.com,gitlab.acme.com`); a URL naming any other host is refused, so
 a link planted in a page or log cannot collect your token. Redirects (artifact downloads go to
-storage) are followed without the token. Nothing is fetched unless you pass a URL.
+storage) are followed without the token. From CircleCI it takes the `.json`, `.zip`, `.png`, `.md` and
+`.txt` files, one folder per parallel container. Blob reports of several shards are merged. Nothing is fetched unless you pass a URL.
 
 Or download the artifacts yourself, for example with
 `gh run download <run-id> -n playwright-report -D ci-artifacts`. The CI machine's absolute

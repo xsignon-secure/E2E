@@ -50,7 +50,7 @@ Loads a run from CI (0.5.0+) so the other tools work on it.
 
 | Argument | Type | Notes |
 | --- | --- | --- |
-| `report` | string | Required: JSON report inside the project, a folder of blob-report zips from sharded jobs (merged with `playwright merge-reports`), or (0.13.0+) a GitHub Actions run URL / GitLab job URL, downloaded with `GITHUB_TOKEN` / `GITLAB_TOKEN` |
+| `report` | string | Required: JSON report inside the project, a folder of blob-report zips from sharded jobs (merged with `playwright merge-reports`), or (0.13.0+) a GitHub Actions run URL / GitLab job URL, or (0.20.0+) a CircleCI job URL / Azure DevOps build URL, downloaded with `GITHUB_TOKEN` / `GITLAB_TOKEN` |
 | `baseline` | string | An earlier run to compare with, same forms as `report` (0.20.0+). Each test that failed there gets `fixed`, `still-failing`, `changed-failure`, `flaky` or `not-run`; new failures are listed. For a re-run of the same GitHub run: load it before re-running, then pass its URL ending in `/attempts/<n>` |
 | `traceDirs` | string[] | Where the job's `test-results` artifact was unpacked (default: the report's folder and its parent) |
 | `commit`, `branch` | string | Override the report metadata |

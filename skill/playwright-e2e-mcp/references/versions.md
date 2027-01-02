@@ -24,4 +24,6 @@ Python fixes in `suggest-fix` arrived in 0.13.0; `run-test` `changed`, `suggest-
 pytest support in `diagnose-flaky`, `audit-tests` and `generate-e2e-test` arrived in 0.15.0;
 the full report in structured results (`report`), step counts (`actions`) and the
 offending elements of accessibility violations arrived in 0.17.0; `check-links`
-arrived in 0.18.0; the small default tool set (`--tools=all` for the old one) and the `upload`, `drag` and `dialog` page steps, and `screenshot` in `inspect-page` and `get-failure`, arrived in 0.19.0.
+arrived in 0.18.0; the small default tool set (`--tools=all` for the old one) and the `upload`, `drag` and `dialog` page steps, and `screenshot` in `inspect-page` and `get-failure`, arrived in 0.19.0;
+`load-report`'s `baseline` and CircleCI and Azure DevOps links, `rerun-ci` and `report-issue`
+arrived in 0.20.0.

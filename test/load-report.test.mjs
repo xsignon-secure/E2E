@@ -362,3 +362,15 @@ test('baseline takes a report file too, and lists new failures', async () => {
   const outside = await loadReportTool.handler({ report: 'after.json', baseline: '../x.json' }, ctx);
   assert.equal(outside.isError, true);
 });
+
+test('a second JSON report in the artifacts is named, not silently ignored', async () => {
+  const artifacts = ['report-shard-1', 'report-shard-2'].map((name) => ({ name, created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }));
+  await fakeGithubRun({ attempt: 1, artifacts }, async (root) => {
+    const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+    const both = (await loadReportTool.handler({ report: RUN_123 }, ctx)).content[0].text;
+    assert.match(both, /1 other JSON report/);
+    assert.match(both, /report-shard-2\/results\.json/);
+    artifacts.pop();
+    assert.doesNotMatch((await loadReportTool.handler({ report: RUN_123 }, ctx)).content[0].text, /other JSON report/);
+  });
+});
