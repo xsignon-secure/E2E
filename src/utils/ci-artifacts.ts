@@ -9,11 +9,11 @@
  * the JSON report (or the folder of blob reports) is found in them.
  */
 
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PlaywrightMcpError } from '../types/index.js';
-import { HISTORY_DIR } from './run-history.js';
-import { normalizePath, toNativePath } from './path-utils.js';
+import { ensureDataDir, HISTORY_DIR } from './run-history.js';
+import { assertRealPathInside, normalizePath, toNativePath } from './path-utils.js';
 import { readZipEntries } from './trace-reader.js';
 import { assertUrlAllowed } from './url-policy.js';
 
@@ -197,9 +197,36 @@ export async function unzipInto(zip: Buffer, dest: string): Promise<number> {
 export interface FetchedRun {
   dir: string;
   artifacts: string[];
+  /** GitHub: which attempt of the run this is (a re-run keeps the run id). */
+  attempt?: number;
   commit?: string;
   branch?: string;
   url: string;
+}
+
+/** Where a run's artifacts are unpacked: one folder per run, and per attempt on GitHub. */
+function runDir(root: string, name: string): string {
+  return normalizePath(path.join(toNativePath(root), HISTORY_DIR, 'ci', name));
+}
+
+/** An empty folder for a run, so no file of an earlier download can be read as part of it. */
+async function emptyRunDir(root: string, name: string): Promise<string> {
+  const dir = runDir(root, name);
+  await ensureDataDir(root);
+  // Checked before deleting: `ci` could be a symlink planted in the project.
+  await assertRealPathInside(dir, root);
+  await rm(toNativePath(dir), { recursive: true, force: true });
+  return dir;
+}
+
+/** A re-run uploads artifacts under the same names again: keep the newest of each. */
+function newestPerName<T extends { name: string; created_at?: string }>(artifacts: T[]): T[] {
+  const newest = new Map<string, T>();
+  for (const artifact of artifacts) {
+    const held = newest.get(artifact.name);
+    if (!held || Date.parse(artifact.created_at ?? '') > Date.parse(held.created_at ?? '')) newest.set(artifact.name, artifact);
+  }
+  return [...newest.values()];
 }
 
 /** Download the run's Playwright artifacts into the project and return where they are. */
@@ -207,9 +234,9 @@ export async function fetchCiRun(ref: CiRunRef, root: string, signal?: AbortSign
   const { header } = token(ref);
   if (ref.provider === 'github') {
     const base = `${ref.api}/repos/${ref.owner}/${ref.repo}/actions/runs/${ref.runId}`;
-    const run = await getJson<{ head_sha?: string; head_branch?: string; html_url?: string }>(base, header, signal);
-    const list = await getJson<{ artifacts?: Array<{ name: string; size_in_bytes?: number; expired?: boolean; archive_download_url: string }> }>(`${base}/artifacts?per_page=100`, header, signal);
-    const live = (list.artifacts ?? []).filter((a) => !a.expired);
+    const run = await getJson<{ run_attempt?: number; head_sha?: string; head_branch?: string; html_url?: string }>(base, header, signal);
+    const list = await getJson<{ artifacts?: Array<{ name: string; created_at?: string; size_in_bytes?: number; expired?: boolean; archive_download_url: string }> }>(`${base}/artifacts?per_page=100`, header, signal);
+    const live = newestPerName((list.artifacts ?? []).filter((a) => !a.expired));
     if (live.length === 0) {
       throw new PlaywrightMcpError(`Run ${ref.runId} has no artifacts${(list.artifacts ?? []).length ? ' left (they expired)' : ''}`, 'REPORT_MISSING', {
         hint: 'Upload the Playwright report from the job (actions/upload-artifact with playwright-report/ or blob-report/ and test-results/), then load the next run.',
@@ -217,7 +244,8 @@ export async function fetchCiRun(ref: CiRunRef, root: string, signal?: AbortSign
     }
     const wanted = live.filter((a) => WANTED.test(a.name));
     const picked = (wanted.length > 0 ? wanted : live).slice(0, MAX_ARTIFACTS);
-    const dir = normalizePath(path.join(toNativePath(root), HISTORY_DIR, 'ci', `github-${ref.runId}`));
+    const attempt = run.run_attempt;
+    const dir = await emptyRunDir(root, `github-${ref.runId}${attempt ? `-${attempt}` : ''}`);
     // One budget for every artifact, counted from the bytes actually read:
     // the listed size_in_bytes is only used to skip what cannot fit.
     let total = 0;
@@ -229,12 +257,12 @@ export async function fetchCiRun(ref: CiRunRef, root: string, signal?: AbortSign
       total += zip.length;
       await unzipInto(zip, `${dir}/${artifact.name.replace(/[^\w.-]+/g, '_')}`);
     }
-    return { dir, artifacts: picked.map((a) => a.name), commit: run.head_sha, branch: run.head_branch, url: run.html_url ?? `https://github.com/${ref.owner}/${ref.repo}/actions/runs/${ref.runId}` };
+    return { dir, artifacts: picked.map((a) => a.name), attempt, commit: run.head_sha, branch: run.head_branch, url: run.html_url ?? `https://github.com/${ref.owner}/${ref.repo}/actions/runs/${ref.runId}` };
   }
   const project = encodeURIComponent(ref.project);
   const job = await getJson<{ commit?: { id?: string }; ref?: string; web_url?: string }>(`${ref.api}/projects/${project}/jobs/${ref.jobId}`, header, signal);
   const zip = await getBytes(`${ref.api}/projects/${project}/jobs/${ref.jobId}/artifacts`, header, signal);
-  const dir = normalizePath(path.join(toNativePath(root), HISTORY_DIR, 'ci', `gitlab-${ref.jobId}`));
+  const dir = await emptyRunDir(root, `gitlab-${ref.jobId}`);
   await unzipInto(zip, dir);
   return { dir, artifacts: ['job artifacts'], commit: job.commit?.id, branch: job.ref, url: job.web_url ?? '' };
 }

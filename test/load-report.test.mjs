@@ -127,7 +127,7 @@ test('load-report refuses paths outside the project and restricted servers', asy
 // ---- CI run URLs (GitHub Actions / GitLab) ----
 import http from 'node:http';
 import { deflateRawSync } from 'node:zlib';
-import { parseCiRunRef, unzipInto, findReport } from '../dist/utils/ci-artifacts.js';
+import { fetchCiRun, parseCiRunRef, unzipInto, findReport } from '../dist/utils/ci-artifacts.js';
 
 const CRC = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -238,4 +238,77 @@ test('load-report downloads a GitHub Actions run and loads its report', async ()
     if (saved.api === undefined) delete process.env.PW_MCP_GITHUB_API; else process.env.PW_MCP_GITHUB_API = saved.api;
     if (saved.token === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = saved.token;
   }
+});
+
+/** A fake GitHub API for run 123 whose attempt and artifacts the test can change between loads. */
+async function fakeGithubRun(state, fn) {
+  const server = http.createServer((req, res) => {
+    const base = '/repos/acme/shop/actions/runs/123';
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    if (req.url === base) return res.end(JSON.stringify({ run_attempt: state.attempt, head_sha: 'feedface1234', head_branch: 'fix-cart', html_url: 'https://github.com/acme/shop/actions/runs/123' }));
+    if (req.url.startsWith(`${base}/artifacts`)) {
+      return res.end(JSON.stringify({ artifacts: state.artifacts.map((a, i) => ({ name: a.name, created_at: a.created_at, archive_download_url: `${origin}/dl/${i}` })) }));
+    }
+    const match = /^\/dl\/(\d+)$/.exec(req.url);
+    if (match) return res.end(zip(state.artifacts[Number(match[1])].files));
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const saved = { api: process.env.PW_MCP_GITHUB_API, token: process.env.GITHUB_TOKEN };
+  process.env.PW_MCP_GITHUB_API = `http://127.0.0.1:${server.address().port}`;
+  process.env.GITHUB_TOKEN = 'test-token';
+  try {
+    return await fn(normalizePath(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'pwmcp-ci-')))));
+  } finally {
+    server.close();
+    if (saved.api === undefined) delete process.env.PW_MCP_GITHUB_API; else process.env.PW_MCP_GITHUB_API = saved.api;
+    if (saved.token === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = saved.token;
+  }
+}
+
+const RUN_123 = 'https://github.com/acme/shop/actions/runs/123';
+
+function passingReport() {
+  const report = ciReport();
+  report.stats = { expected: 2, unexpected: 0, flaky: 0, skipped: 0, duration: 3_000 };
+  report.suites[0].specs[0].tests[0].results = [{ status: 'passed', retry: 0, duration: 700 }];
+  return report;
+}
+
+test('a re-run loads the newest artifact, not files left from the first attempt', async () => {
+  const state = {
+    attempt: 2,
+    // Listed newest first here and oldest first below: the order must not matter.
+    artifacts: [
+      { name: 'report', created_at: '2026-12-02T10:00:00Z', files: [['results.json', JSON.stringify(passingReport())]] },
+      { name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] },
+    ],
+  };
+  await fakeGithubRun(state, async (root) => {
+    for (const reverse of [false, true]) {
+      if (reverse) state.artifacts.reverse();
+      const run = await fetchCiRun(parseCiRunRef(RUN_123), root);
+      assert.equal(run.attempt, 2);
+      assert.match(run.dir, /github-123-2$/);
+      assert.deepEqual(run.artifacts, ['report']);
+      assert.equal(JSON.parse(readFileSync(await findReport(run.dir), 'utf8')).stats.unexpected, 0);
+    }
+  });
+});
+
+test('loading a run again keeps no file that the newest artifact does not have', async () => {
+  const state = { attempt: 1, artifacts: [{ name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }] };
+  await fakeGithubRun(state, async (root) => {
+    const first = await fetchCiRun(parseCiRunRef(RUN_123), root);
+    state.artifacts[0].files = [['other/results.json', JSON.stringify(passingReport())]];
+    const again = await fetchCiRun(parseCiRunRef(RUN_123), root);
+    assert.equal(again.dir, first.dir);
+    assert.equal(await findReport(again.dir), `${again.dir}/report/other/results.json`);
+    // Another attempt gets its own folder and leaves the first one readable.
+    state.attempt = 2;
+    const second = await fetchCiRun(parseCiRunRef(RUN_123), root);
+    assert.notEqual(second.dir, first.dir);
+    assert.ok(await findReport(first.dir));
+  });
 });
