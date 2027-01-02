@@ -402,6 +402,7 @@ command for your setup. Upgrade notes for each release are on the
 | `get-failure` | Deep analysis of one failure: stack, expected/actual, **DOM snapshot at failure (from the trace)**, failed requests, console errors, next steps |
 | `load-report` | Load a run from CI (JSON report, sharded blob reports, or straight from a **GitHub Actions run or GitLab job URL**), map its paths onto the checkout and find the traces, so every other tool works on it. With `baseline` it answers **"did the fix hold?"** per test |
 | `rerun-ci` | Re-run the failed jobs of a GitHub Actions run, or retry a GitLab job. Previews first, acts only after a yes |
+| `report-issue` | File a failure as a **GitHub, Jira or Linear** issue with the evidence and without secrets. Shows it first, and returns the open issue instead of filing it twice |
 | `suggest-fix` | Patch a failure with a locator **proven unique** on the DOM at failure or the new expected text; `apply: true` writes it, re-runs and reverts if still red |
 | `check-test-change` | **Heal guard**: BLOCK deleted assertions, skipped or removed tests, `.only` and assertions moved under an `if`; WARN on weaker matchers, hard waits, `force: true`, swallowed errors, early returns. `runtime: true` compares the assertions that actually ran. TS/JS and pytest |
 | `check-mocks` | **Mock drift**: compare every `route.fulfill` JSON mock and HAR recording with the live API (GET only) and report missing fields, changed types, new nulls and removed endpoints |
@@ -547,7 +548,7 @@ pip install pytest-playwright && playwright install chromium
 
 **Pick your tools.** `--tools=` (or `PW_MCP_TOOLS`) takes profiles and tool names:
 `auto` (the default: core loop plus `load-tools`, about 2.6k tokens), `core` (the seven-tool fix
-loop, about 2.4k), `triage`, `inspect`, `author`, or `all` twenty-two (about 13k). Use `all` or a
+loop, about 2.4k), `triage`, `inspect`, `author`, or `all` twenty-three (about 13k). Use `all` or a
 profile when your client does not show tools that are loaded later.
 
 <details>
@@ -568,6 +569,11 @@ profile when your client does not show tools that are loaded later.
 | `PW_MCP_CONNECT` | — | Default remote browser for the page tools (same as `connect`): a Playwright server `ws(s)://…` endpoint (`npx playwright run-server`, Browserless, a device cloud's Playwright endpoint) or `cdp:` + a Chrome DevTools URL. `{{env:NAME}}` tokens in it are filled from the environment, so keys stay out of chat. Local server only; the HTTP bridge refuses it |
 | `PW_MCP_CONNECT_HOSTS` | — | Comma separated hosts (`grid.example.com`, `cloud.example.org:9443`) that a `connect` URL chosen by the agent may send `{{env:…}}` values to. `localhost` and the host of `PW_MCP_CONNECT` are always allowed |
 | `GITHUB_TOKEN` / `GITLAB_TOKEN` | — | Only for `load-report` with a GitHub Actions run or GitLab job URL: read access to the run's artifacts (`GH_TOKEN` and `CI_JOB_TOKEN` work too). Sent only to github.com, gitlab.com and the hosts in `PW_MCP_CI_HOSTS` |
+| `PW_MCP_ISSUE_TRACKER` | — | Turns on `report-issue`: `github`, `jira` or `linear` |
+| `PW_MCP_ISSUE_TARGET` | — | Where issues go: `owner/repo`, a Jira project key or a Linear team key |
+| `PW_MCP_ISSUE_TYPE` | `Bug` | Jira only: the issue type to create |
+| `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | — | Jira Cloud address (https) and credentials for `report-issue` |
+| `LINEAR_API_KEY` | — | Linear personal API key for `report-issue`. For GitHub it uses `GITHUB_TOKEN` with "Issues: write" |
 | `PW_MCP_CI_HOSTS` | — | Your GitHub Enterprise or self-managed GitLab hosts (comma separated) that `load-report` may send `GITHUB_TOKEN` / `GITLAB_TOKEN` to. Run URLs on any other host are refused |
 | `PW_MCP_PYTHON` | project venv, then `python3` | The Python that runs a pytest-playwright suite |
 | `PW_MCP_BLOCK_RESOURCES` | — | Default for the page tools' `blockResources`: comma separated `image`, `media`, `font`, `stylesheet`, `trackers` |

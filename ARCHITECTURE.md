@@ -29,7 +29,7 @@ for projects without Node Playwright, such as pytest-playwright suites and the D
 ## 1. Tool definitions cost tokens on every request
 
 An MCP client sends every tool's name, description and input schema with every model
-request. All twenty-two tools cost about 13k tokens; that is paid again on each turn, whether or
+request. All twenty-three tools cost about 13k tokens; that is paid again on each turn, whether or
 not a tool is called.
 
 Decisions that follow from this:

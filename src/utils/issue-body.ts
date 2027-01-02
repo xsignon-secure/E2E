@@ -26,7 +26,7 @@ export interface IssueContext {
 
 export interface IssueDraft {
   title: string;
-  /** Markdown: `### ` headings, paragraphs, `- ` lists and fenced code only. */
+  /** Markdown: `### ` headings, one-line paragraphs and fenced code only. */
   body: string;
   /** The same for every report of this failure: 12 hex characters. */
   fingerprint: string;
@@ -109,7 +109,9 @@ export function buildIssue(failure: TestFailure, context: IssueContext): IssueDr
   const title = inline(`E2E: ${inline(failure.title, 110)}: ${inline(firstLine, 100)}`, MAX_TITLE);
 
   // Capped per section, so the sections after a huge one are never lost.
-  const parts: string[] = ['### What failed', `**${inline(failure.title, 300)}**${failure.project ? ` in ${inline(failure.project, 60)}` : ''}`, block(failure.message || failure.failureKind, 30, 4_000)];
+  // Text from the test or the page stays in code blocks: a tracker would render its markdown, HTML and #123 references.
+  const name = `${inline(failure.title, 300)}${failure.project ? ` [${inline(failure.project, 60)}]` : ''}`;
+  const parts: string[] = ['### What failed', codeFence(name, 'text'), block(failure.message || failure.failureKind, 30, 4_000)];
   if (context.note?.trim()) parts.push('### Note', block(context.note, 30, 2_000));
   if (failure.expected !== undefined || failure.actual !== undefined) {
     parts.push('### Expected and actual');
@@ -126,12 +128,13 @@ export function buildIssue(failure: TestFailure, context: IssueContext): IssueDr
     parts.push('### Console errors', codeFence([...errors.slice(0, 10).map((e) => inline(e, 250)), ...(errors.length > 10 ? [`… and ${errors.length - 10} more`] : [])].join('\n'), 'text'));
   }
   const where = [
-    `- Test: ${inline(failure.file, 300)}${failure.line ? `:${failure.line}` : ''}`,
-    context.commit ? `- Commit: ${/^[0-9a-f]{7,64}$/i.test(context.commit) ? context.commit : inline(context.commit, 64)}` : undefined,
-    context.branch ? `- Branch: ${inline(context.branch, 200)}` : undefined,
-    context.buildUrl ? `- Build: ${inline(context.buildUrl, 400)}` : undefined,
+    `Test: ${inline(failure.file, 300)}${failure.line ? `:${failure.line}` : ''}`,
+    context.commit ? `Commit: ${/^[0-9a-f]{7,64}$/i.test(context.commit) ? context.commit : inline(context.commit, 64)}` : undefined,
+    context.branch ? `Branch: ${inline(context.branch, 200)}` : undefined,
   ].filter((line): line is string => line !== undefined);
-  parts.push('### Where', where.join('\n'), 'Reported with playwright-e2e-mcp.');
+  const build = context.buildUrl ? inline(context.buildUrl, 400) : '';
+  const link = /^https?:\/\/[^\s<>()[\]]+$/.test(build) ? [`Build: ${build}`] : [];
+  parts.push('### Where', codeFence(where.join('\n'), 'text'), ...link, 'Reported with playwright-e2e-mcp.');
 
   const body = parts.join('\n\n');
   // The caps above add up to less than this; kept as a guard.

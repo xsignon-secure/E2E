@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Hosted endpoint](hosted-endpoint.md) · [Development](development.md)
 
-Every argument of the twenty-two tools, with example output. Over stdio the server starts with the
+Every argument of the twenty-three tools, with example output. Over stdio the server starts with the
 core tools; `load-tools` turns on the others (`--tools=all` lists them all). The short list is in the
 [README](../README.md#-tools).
 
@@ -706,6 +706,39 @@ endpoint.
 To see what the re-run changed, load the run with `load-report` before re-running it, then load it
 again with `baseline` set to its URL ending in `/attempts/<n>`.
 
+## `report-issue`
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `index` | number | Which failure of the last run (default 1; `get-failure` lists them) |
+| `note` | string | What you found, added to the issue |
+| `confirm` | boolean | `true` files it. Without it the tool shows the exact issue (default `false`) |
+
+Files one failure of the last run, or of a CI run loaded with `load-report`, on the tracker set
+where the server starts. There is no argument for the destination, so nothing a page or a log says
+can change it.
+
+| `PW_MCP_ISSUE_TRACKER` | `PW_MCP_ISSUE_TARGET` | Credentials |
+| --- | --- | --- |
+| `github` | `acme/shop` | `GITHUB_TOKEN` with "Issues: write" (classic tokens: `repo`) |
+| `jira` (Jira Cloud) | project key, `SHOP` | `JIRA_BASE_URL` (https), `JIRA_EMAIL`, `JIRA_API_TOKEN`; the account needs "Browse projects" and "Create issues" |
+| `linear` | team key, `ENG` | `LINEAR_API_KEY` |
+
+The issue has the error, expected and actual values, failed requests, console errors, the test, its
+commit and the build link. Leave-outs and removals, before you see the preview: the DOM, the stack
+and the test's own output are never included; query strings, cookies, authorization headers,
+passwords, known token formats, the values of the server's own secrets, e-mail addresses and your
+home folder are removed; `@name` mentions notify nobody. Redaction works by pattern, so read the
+preview before you agree.
+
+Each failure has a fingerprint (the test and its error, without line numbers and changing values).
+While an issue with that fingerprint is open, the tool returns its link and creates nothing; once it
+is closed, the same failure gets a new issue. On GitHub it looks through the issues labelled
+`playwright-failure` and the 300 newest open ones.
+
+With `confirm: true` the person is still asked when the client can show a question. Not available on
+the HTTP bridge without a token or on the hosted endpoint.
+
 ## `save-login`
 
 | Argument | Type | Description |
@@ -881,6 +914,9 @@ request; the stateless HTTP bridge cannot do that for 2025 clients, so there it 
 
 `PW_MCP_CONFIRM_WRITES` sets the policy: `auto` (default) asks when the client can and writes as
 before when it can't; `always` refuses to write in clients that can't ask; `off` never asks.
+`rerun-ci` and `report-issue` act on a remote service instead of your files. They only preview
+until they are called with `confirm: true`, and then ask in the same way.
+
 The confirmation is shown by your client. It helps people stay in control; it is not a security
 boundary against a client that answers for them.
 

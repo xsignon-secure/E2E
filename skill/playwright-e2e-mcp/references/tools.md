@@ -74,6 +74,20 @@ it shows whether a failure is flaky; push a new fix instead. Show the user the
 preview and pass `confirm: true` only after they agree: jobs can deploy or cost
 minutes. Load the run with `load-report` first to compare the attempts afterwards.
 
+## report-issue (0.20.0+)
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `index` | number | Which failure of the last run (default 1) |
+| `note` | string | What you found; added to the issue |
+| `confirm` | boolean | `true` files it; without it you get the exact issue as a preview |
+
+Files the failure on the GitHub, Jira or Linear project set with
+`PW_MCP_ISSUE_TRACKER` and `PW_MCP_ISSUE_TARGET`. Returns `status: "exists"` with
+the link when that failure already has an open issue. Show the user the preview
+and pass `confirm: true` (and the same `note`) only after they agree. Secrets are
+removed by pattern, so also check the preview for anything private.
+
 ## inspect-page
 
 | Argument | Type | Notes |

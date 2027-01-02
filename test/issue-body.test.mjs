@@ -73,9 +73,9 @@ test('the body has the evidence in order, redacted, without the DOM', () => {
 
 test('text from the page cannot break out of its code block', () => {
   const { body } = buildIssue(failure({ message: 'a\n```\n# injected\n````\nb' }), {});
-  const fences = body.match(/^`{3,}.*$/gm);
-  assert.deepEqual(fences.slice(0, 2), ['```text', '```']);
-  assert.ok(body.indexOf('# injected') < body.indexOf('```', body.indexOf('```text') + 3), 'still inside the block');
+  const outside = body.replace(/^```text\n[\s\S]*?^```$/gm, '');
+  assert.match(body, /# injected/);
+  assert.doesNotMatch(outside, /injected/, 'still inside the block');
 });
 
 test('a huge failure still gives a bounded issue that ends whole', () => {
@@ -96,4 +96,11 @@ test('long unbroken text from a page does not stall redaction', () => {
     const ms = performance.now() - start;
     assert.ok(ms < 700, `${unit}: ${Math.round(ms)} ms`);
   }
+});
+
+test('titles, branches and paths cannot add markdown or HTML to the issue', () => {
+  const evil = '<img src=x> [a](http://e.io) closes #1';
+  const { body } = buildIssue(failure({ title: evil, project: evil, file: evil }), { branch: evil, buildUrl: 'https://x.io/) <b>' });
+  const outside = body.replace(/^```text\n[\s\S]*?^```$/gm, '');
+  assert.doesNotMatch(outside, /<|closes|\[a\]/);
 });
