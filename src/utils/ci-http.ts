@@ -11,7 +11,8 @@ import { ensureDataDir, HISTORY_DIR } from './run-history.js';
 import { readZipEntries } from './trace-reader.js';
 import { assertUrlAllowed } from './url-policy.js';
 
-export const MAX_ARTIFACTS = 10;
+/** The byte budget is the real limit; this only bounds the number of requests. */
+export const MAX_ARTIFACTS = 500;
 export const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 /** Artifact names that look like they hold Playwright output. */
 export const WANTED = /playwright|report|blob|test-results|results|trace|e2e/i;
@@ -120,6 +121,12 @@ export async function unzipInto(zip: Buffer, dest: string): Promise<number> {
 export interface FetchedRun {
   dir: string;
   artifacts: string[];
+  /** What the reader must know: results that are missing, or not of this attempt. */
+  warnings: string[];
+  /** Artifacts were left out, so a green result proves nothing. */
+  incomplete?: boolean;
+  /** The artifact folders, newest first, when their age matters. */
+  order?: string[];
   /** GitHub: which attempt of the run this is (a re-run keeps the run id). */
   attempt?: number;
   commit?: string;
@@ -140,6 +147,17 @@ export async function emptyRunDir(root: string, name: string): Promise<string> {
   await assertRealPathInside(dir, root);
   await rm(toNativePath(dir), { recursive: true, force: true });
   return dir;
+}
+
+/** Reports before traces and screenshots, so a limit never costs the results. */
+export function reportsFirst<T>(items: T[], name: (item: T) => string): T[] {
+  const isReport = (item: T) => Number(/report|blob|results\.json/i.test(name(item)) && !/test-results/i.test(name(item)));
+  return [...items].sort((a, b) => isReport(b) - isReport(a));
+}
+
+/** The warning for artifacts that were not downloaded. */
+export function leftOut(names: string[]): string {
+  return `${names.length} artifact${names.length === 1 ? '' : 's'} not loaded (too many or too large): ${names.slice(0, 10).join(', ')}${names.length > 10 ? ', …' : ''}. Failures in them are missing here; download them yourself and pass the folder.`;
 }
 
 /** A folder name for an artifact. */

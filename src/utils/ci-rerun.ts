@@ -10,6 +10,7 @@
 import { PlaywrightMcpError } from '../types/index.js';
 import { ciToken, getJson } from './ci-artifacts.js';
 import type { CiRunRef } from './ci-artifacts.js';
+import { redact } from './issue-body.js';
 import { assertUrlAllowed } from './url-policy.js';
 
 export interface RerunPlan {
@@ -84,8 +85,10 @@ export async function sendRerun(ref: CiRunRef, plan: RerunPlan, signal?: AbortSi
   }
   if (!response.ok) {
     const denied = response.status === 401 || response.status === 403 || response.status === 404;
-    throw new PlaywrightMcpError(`The CI server refused the re-run (${response.status})`, 'INVALID_INPUT', {
-      hint: denied ? PERMISSION[ref.provider] : 'Open the run page to see whether it can still be re-run (old runs cannot).',
+    const { message } = (await response.json().catch(() => ({}))) as { message?: unknown };
+    const why = typeof message === 'string' ? `: ${redact(message.slice(0, 1_000)).replace(/\s+/g, ' ').slice(0, 300)}` : '';
+    throw new PlaywrightMcpError(`The CI server refused the re-run (${response.status})${why}`, 'INVALID_INPUT', {
+      hint: denied ? `${PERMISSION[ref.provider]} If it has that, this run may be too old to re-run.` : 'Open the run page to see whether it can still be re-run (old runs cannot).',
     });
   }
   if (ref.provider === 'github') return plan.url;

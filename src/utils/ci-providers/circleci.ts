@@ -5,7 +5,7 @@
  */
 
 import { PlaywrightMcpError } from '../../types/index.js';
-import { emptyRunDir, getBytes, getJson, MAX_DOWNLOAD_BYTES, WANTED, writeInside } from '../ci-http.js';
+import { emptyRunDir, getBytes, getJson, leftOut, MAX_DOWNLOAD_BYTES, reportsFirst, WANTED, writeInside } from '../ci-http.js';
 import type { FetchedRun } from '../ci-http.js';
 
 export interface CircleCiRef {
@@ -53,7 +53,9 @@ export async function fetchCircleCiJob(ref: CircleCiRef, header: Record<string, 
   }
   const useful = all.filter((artifact) => USEFUL.test(artifact.path));
   const wanted = useful.filter((artifact) => WANTED.test(artifact.path));
-  const picked = (wanted.length > 0 ? wanted : useful).slice(0, MAX_FILES);
+  const candidates = reportsFirst(wanted.length > 0 ? wanted : useful, (artifact) => artifact.path);
+  const picked = candidates.slice(0, MAX_FILES);
+  const skipped = candidates.slice(MAX_FILES).map((artifact) => artifact.path);
   if (picked.length === 0) {
     throw new PlaywrightMcpError(`CircleCI job ${ref.job} has no artifacts with a Playwright report`, 'REPORT_MISSING', {
       hint: 'Upload the report from the job with store_artifacts (the JSON report or blob-report/, and test-results/), then load the next run.',
@@ -84,5 +86,5 @@ export async function fetchCircleCiJob(ref: CircleCiRef, header: Record<string, 
       await writeInside(`${dir}/${Number(artifact.node_index ?? 0)}`, artifact.path, data);
     }
   }
-  return { dir, artifacts: [`${picked.length} file${picked.length === 1 ? '' : 's'}`], commit: pipeline?.vcs?.revision, branch: pipeline?.vcs?.branch, url: info?.web_url ?? '' };
+  return { dir, warnings: skipped.length > 0 ? [leftOut(skipped)] : [], incomplete: skipped.length > 0, artifacts: [`${picked.length} file${picked.length === 1 ? '' : 's'}`], commit: pipeline?.vcs?.revision, branch: pipeline?.vcs?.branch, url: info?.web_url ?? '' };
 }

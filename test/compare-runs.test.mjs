@@ -50,3 +50,15 @@ test('the same test in two projects is judged per project', () => {
   );
   assert.deepEqual(result.verdicts.map((v) => v.verdict), ['fixed', 'still-failing']);
 });
+
+test('another element failing the same way is another failure, and repeats keep the worst result', async () => {
+  const { failureSignature } = await import('../dist/utils/run-history.js');
+  const message = (text, ms) => `Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('${text}')\nExpected: visible\nTimeout: ${ms}ms`;
+  const row = (status, text, ms = 400) => ({ file: 'a.spec.ts', title: 't', status, msg: 'Error: expect(locator).toBeVisible() failed', sig: text && failureSignature(message(text, ms)) });
+  const verdict = (before, after) => compareRuns(before, after).verdicts[0].verdict;
+  assert.equal(verdict([row('failed', 'Cart')], [row('failed', 'Checkout')]), 'changed-failure');
+  assert.equal(verdict([row('failed', 'Cart')], [row('failed', 'Cart', 900)]), 'still-failing');
+  assert.equal(verdict([row('failed', 'Cart')], [row('failed', 'Cart'), row('passed')]), 'still-failing');
+  assert.equal(verdict([row('failed', 'Cart'), row('passed')], [row('passed')]), 'fixed');
+  assert.deepEqual(compareRuns([row('passed')], [row('failed', 'Cart'), row('passed')]).newFailures.length, 1);
+});

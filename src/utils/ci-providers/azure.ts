@@ -5,7 +5,7 @@
  */
 
 import { PlaywrightMcpError } from '../../types/index.js';
-import { emptyRunDir, folderName, getBytes, getJson, MAX_ARTIFACTS, MAX_DOWNLOAD_BYTES, unzipInto, WANTED } from '../ci-http.js';
+import { emptyRunDir, folderName, getBytes, getJson, leftOut, MAX_ARTIFACTS, MAX_DOWNLOAD_BYTES, reportsFirst, unzipInto, WANTED } from '../ci-http.js';
 import type { FetchedRun } from '../ci-http.js';
 
 export interface AzureRef {
@@ -42,7 +42,9 @@ export async function fetchAzureBuild(ref: AzureRef, header: Record<string, stri
   // A FilePath artifact is a folder on a network share, which cannot be downloaded.
   const live = (list.value ?? []).filter((artifact) => artifact.resource?.type !== 'FilePath');
   const wanted = live.filter((artifact) => WANTED.test(artifact.name));
-  const picked = (wanted.length > 0 ? wanted : live).slice(0, MAX_ARTIFACTS);
+  const candidates = reportsFirst(wanted.length > 0 ? wanted : live, (artifact) => artifact.name);
+  const picked = candidates.slice(0, MAX_ARTIFACTS);
+  const skipped = candidates.slice(MAX_ARTIFACTS).map((artifact) => artifact.name);
   if (picked.length === 0) {
     throw new PlaywrightMcpError(`Build ${ref.buildId} has no artifacts to download`, 'REPORT_MISSING', {
       hint: 'Upload the report from the job with PublishPipelineArtifact (the JSON report or blob-report/, and test-results/), then load the next run.',
@@ -63,5 +65,5 @@ export async function fetchAzureBuild(ref: AzureRef, header: Record<string, stri
     total += zip.length;
     await unzipInto(zip, `${dir}/${folderName(name)}`);
   }
-  return { dir, artifacts: picked.map((artifact) => artifact.name), commit: build.sourceVersion, branch: build.sourceBranch?.replace(/^refs\/heads\//, ''), url: build._links?.web?.href ?? '' };
+  return { dir, warnings: skipped.length > 0 ? [leftOut(skipped)] : [], incomplete: skipped.length > 0, artifacts: picked.map((artifact) => artifact.name), commit: build.sourceVersion, branch: build.sourceBranch?.replace(/^refs\/heads\//, ''), url: build._links?.web?.href ?? '' };
 }

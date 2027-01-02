@@ -81,12 +81,14 @@ minutes. Load the run with `load-report` first to compare the attempts afterward
 | `index` | number | Which failure of the last run (default 1) |
 | `note` | string | What you found; added to the issue |
 | `confirm` | boolean | `true` files it; without it you get the exact issue as a preview |
+| `preview` | string | The code from that preview; required with `confirm` |
 
 Files the failure on the GitHub, Jira or Linear project set with
 `PW_MCP_ISSUE_TRACKER` and `PW_MCP_ISSUE_TARGET`. Returns `status: "exists"` with
 the link when that failure already has an open issue. Show the user the preview
-and pass `confirm: true` (and the same `note`) only after they agree. Secrets are
-removed by pattern, so also check the preview for anything private.
+and pass `confirm: true` with its `preview` code (and the same `note`) only after
+they agree. If you get another preview back, the last run changed: show it again.
+Secrets are removed by pattern, so also check the preview for anything private.
 
 ## inspect-page
 

@@ -80,9 +80,14 @@ async function tracker(name, state, fn) {
     assert.doesNotMatch(JSON.stringify(result), /TOKENSECRET|URLSECRET/, 'no secret in the result');
     return { text: result.content[0].text, isError: result.isError === true, data: result.structuredContent };
   };
+  /** Preview, then confirm exactly that preview. */
+  const file = async (args = {}, extra = {}) => {
+    const shown = await call(args);
+    return shown.data?.preview ? call({ ...args, confirm: true, preview: shown.data.preview }, extra) : shown;
+  };
   forgetCreated();
   try {
-    return await fn({ call, created, requests, state });
+    return await fn({ call, file, store, created, requests, state });
   } finally {
     server.close();
     for (const n of NAMES) if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n];
@@ -93,7 +98,7 @@ const sameLink = (actual, expected) => (expected instanceof RegExp ? assert.matc
 
 for (const name of TRACKERS) {
   test(`${name}: without confirm it shows the title, body and destination, and creates nothing`, () =>
-    tracker(name, {}, async ({ call, created }) => {
+    tracker(name, {}, async ({ call, file, created }) => {
       const { text, data, isError } = await call();
       assert.equal(isError, false, text);
       assert.deepEqual(created, []);
@@ -105,8 +110,8 @@ for (const name of TRACKERS) {
     }));
 
   test(`${name}: with confirm it creates one issue and returns its link`, () =>
-    tracker(name, {}, async ({ call, created, requests }) => {
-      const { data, text } = await call({ confirm: true, note: 'Seen after the redesign' });
+    tracker(name, {}, async ({ call, file, created, requests }) => {
+      const { data, text } = await file({ note: 'Seen after the redesign' });
       assert.equal(data.status, 'created', text);
       sameLink(data.url, LINKS[name]);
       assert.equal(created.length, 1);
@@ -121,10 +126,10 @@ for (const name of TRACKERS) {
     }));
 
   test(`${name}: a second call for the same failure returns the open issue`, () =>
-    tracker(name, {}, async ({ call, created }) => {
-      await call({ confirm: true });
+    tracker(name, {}, async ({ call, file, created }) => {
+      await file({});
       forgetCreated(); // as after a restart: it must be found on the tracker
-      const again = await call({ confirm: true });
+      const again = await file({});
       assert.equal(created.length, 1);
       assert.equal(again.data.status, 'exists');
       sameLink(again.data.url, LINKS[name]);
@@ -132,25 +137,25 @@ for (const name of TRACKERS) {
     }));
 
   test(`${name}: a repeat is caught even before the tracker's search has caught up`, () =>
-    tracker(name, { closed: true }, async ({ call, created }) => {
-      await call({ confirm: true });
-      assert.equal((await call({ confirm: true })).data.status, 'exists');
+    tracker(name, { closed: true }, async ({ call, file, created }) => {
+      await file({});
+      assert.equal((await file({})).data.status, 'exists');
       assert.equal(created.length, 1);
     }));
 
   test(`${name}: a closed issue does not hide a failure that came back`, () =>
-    tracker(name, {}, async ({ call, created, state }) => {
-      await call({ confirm: true });
+    tracker(name, {}, async ({ call, file, created, state }) => {
+      await file({});
       forgetCreated();
       state.closed = true;
-      assert.equal((await call({ confirm: true })).data.status, 'created');
+      assert.equal((await file({})).data.status, 'created');
       assert.equal(created.length, 2);
     }));
 
   test(`${name}: a token without write access names the permission, never the token`, async () => {
     for (const createStatus of [401, 403]) {
-      await tracker(name, { createStatus }, async ({ call }) => {
-        const { text, isError } = await call({ confirm: true });
+      await tracker(name, { createStatus }, async ({ call, file }) => {
+        const { text, isError } = await file({});
         assert.equal(isError, true);
         assert.match(text, { github: /Issues: write/, jira: /Create issues/, linear: /LINEAR_API_KEY/ }[name]);
       });
@@ -160,8 +165,8 @@ for (const name of TRACKERS) {
   test(`${name}: missing settings are named, without any request`, async () => {
     const needed = { github: 'GITHUB_TOKEN', jira: 'JIRA_API_TOKEN', linear: 'LINEAR_API_KEY' }[name];
     for (const variable of [needed, 'PW_MCP_ISSUE_TARGET']) {
-      await tracker(name, { env: { [variable]: undefined } }, async ({ call, requests }) => {
-        const { text, isError } = await call({ confirm: true });
+      await tracker(name, { env: { [variable]: undefined } }, async ({ call, file, requests }) => {
+        const { text, isError } = await file({});
         assert.equal(isError, true);
         assert.match(text, new RegExp(variable));
         assert.deepEqual(requests, []);
@@ -173,8 +178,8 @@ for (const name of TRACKERS) {
     const seen = [];
     const other = http.createServer((req, res) => { seen.push(req.url); res.end('{}'); });
     await new Promise((r) => other.listen(0, '127.0.0.1', r));
-    await tracker(name, { redirect: `http://127.0.0.1:${other.address().port}/x` }, async ({ call }) => {
-      assert.equal((await call({ confirm: true })).isError, true);
+    await tracker(name, { redirect: `http://127.0.0.1:${other.address().port}/x` }, async ({ call, file }) => {
+      assert.equal((await file({})).isError, true);
     });
     other.close();
     assert.deepEqual(seen, []);
@@ -182,7 +187,7 @@ for (const name of TRACKERS) {
 }
 
 test('no tracker configured names the variables to set', () =>
-  tracker('github', { env: { PW_MCP_ISSUE_TRACKER: undefined } }, async ({ call }) => {
+  tracker('github', { env: { PW_MCP_ISSUE_TRACKER: undefined } }, async ({ call, file }) => {
     const { text, isError } = await call();
     assert.equal(isError, true);
     assert.match(text, /PW_MCP_ISSUE_TRACKER/);
@@ -190,17 +195,17 @@ test('no tracker configured names the variables to set', () =>
   }));
 
 test('github: the open issue is found when its label was dropped, and pull requests are skipped', () =>
-  tracker('github', { labelsDropped: true }, async ({ call, created, state }) => {
-    await call({ confirm: true });
+  tracker('github', { labelsDropped: true }, async ({ call, file, created, state }) => {
+    await file({});
     forgetCreated();
     state.extra = [{ number: 1, html_url: 'https://github.com/acme/shop/pull/1', body: created[0].body, pull_request: {} }];
-    assert.equal((await call({ confirm: true })).data.url, LINKS.github);
+    assert.equal((await file({})).data.url, LINKS.github);
     assert.equal(created.length, 1);
   }));
 
 test('jira: the description is a valid Atlassian document and the address must be https', async () => {
-  await tracker('jira', {}, async ({ call, created }) => {
-    await call({ confirm: true });
+  await tracker('jira', {}, async ({ call, file, created }) => {
+    await file({});
     const { description, project, issuetype, labels } = created[0].fields;
     assert.deepEqual([project, issuetype], [{ key: 'SHOP' }, { name: 'Bug' }]);
     assert.equal(labels.every((label) => !/\s/.test(label)), true);
@@ -211,22 +216,22 @@ test('jira: the description is a valid Atlassian document and the address must b
     assert.doesNotMatch(JSON.stringify(description), /```/);
   });
   for (const JIRA_BASE_URL of ['http://jira.example.com', 'not a url']) {
-    await tracker('jira', { env: { JIRA_BASE_URL } }, async ({ call }) => assert.match((await call()).text, /https/));
+    await tracker('jira', { env: { JIRA_BASE_URL } }, async ({ call, file }) => assert.match((await call()).text, /https/));
   }
 });
 
 test('linear: errors that arrive with HTTP 200, and an unknown team, are reported', async () => {
-  await tracker('linear', { graphqlErrors: true }, async ({ call }) => {
-    const { text, isError } = await call({ confirm: true });
+  await tracker('linear', { graphqlErrors: true }, async ({ call, file }) => {
+    const { text, isError } = await file({});
     assert.equal(isError, true);
     assert.match(text, /Authentication required/);
   });
-  await tracker('linear', { noTeam: true }, async ({ call }) => assert.match((await call({ confirm: true })).text, /No Linear team/));
+  await tracker('linear', { noTeam: true }, async ({ call, file }) => assert.match((await file({})).text, /No Linear team/));
 });
 
 test('a target that is not the expected shape never reaches a query', async () => {
   for (const [name, target] of [['github', 'acme/shop/../x'], ['github', '../..'], ['jira', 'A" OR project = "B'], ['linear', 'EN G']]) {
-    await tracker(name, { env: { PW_MCP_ISSUE_TARGET: target } }, async ({ call, requests }) => {
+    await tracker(name, { env: { PW_MCP_ISSUE_TARGET: target } }, async ({ call, file, requests }) => {
       assert.match((await call()).text, /PW_MCP_ISSUE_TARGET/);
       assert.deepEqual(requests, []);
     });
@@ -234,9 +239,9 @@ test('a target that is not the expected shape never reaches a query', async () =
 });
 
 test('nothing to report, a wrong index and a restricted server are refused', async () => {
-  await tracker('github', { noRun: true }, async ({ call }) => assert.match((await call()).text, /run-test|load-report/));
-  await tracker('github', { failures: [] }, async ({ call }) => assert.match((await call()).text, /No failure/));
-  await tracker('github', {}, async ({ call, requests }) => {
+  await tracker('github', { noRun: true }, async ({ call, file }) => assert.match((await call()).text, /run-test|load-report/));
+  await tracker('github', { failures: [] }, async ({ call, file }) => assert.match((await call()).text, /No failure/));
+  await tracker('github', {}, async ({ call, file, requests }) => {
     assert.match((await call({ index: 5, confirm: true })).text, /1 failure/);
     assert.match((await call({ confirm: true }, { restricted: true })).text, /not available on this server/);
     assert.deepEqual(requests, []);
@@ -244,14 +249,36 @@ test('nothing to report, a wrong index and a restricted server are refused', asy
 });
 
 test('confirm: true still asks the person when the client can, and a no creates nothing', () =>
-  tracker('github', {}, async ({ call, created }) => {
+  tracker('github', {}, async ({ call, file, created }) => {
     const ask = createConfirmWrite({ tool: 'report-issue', sessionCapabilities: { elicitation: { form: {} } }, mode: 'auto' });
-    await assert.rejects(call({ confirm: true }, { confirmWrite: ask }), (error) => {
+    await assert.rejects(file({}, { confirmWrite: ask }), (error) => {
       assert.ok(error instanceof ConfirmationPending);
       assert.match(JSON.stringify(error.result), /acme\/shop/);
       assert.doesNotMatch(JSON.stringify(error.result), /SECRET/);
       return true;
     });
-    assert.equal((await call({ confirm: true }, { confirmWrite: async () => 'declined' })).data.declined, true);
+    assert.equal((await file({}, { confirmWrite: async () => 'declined' })).data.declined, true);
     assert.deepEqual(created, []);
+  }));
+
+test('confirm files only the issue that was previewed', () =>
+  tracker('github', {}, async ({ call, store, created }) => {
+    const shown = await call();
+    assert.match(shown.text, new RegExp(`preview: "${shown.data.preview}"`));
+    const noCode = await call({ confirm: true });
+    assert.equal(noCode.data.status, 'preview');
+    const run = store.lastRun;
+    store.setLastRun({ ...run, result: { ...run.result, failures: [failure({ title: 'internal customer ACME data' })] } });
+    const changed = await call({ confirm: true, preview: shown.data.preview });
+    assert.equal(changed.data.status, 'preview');
+    assert.match(changed.text, /not the issue that was previewed/);
+    assert.deepEqual(created, []);
+  }));
+
+test('two confirms at the same time file one issue', () =>
+  tracker('github', {}, async ({ call, created }) => {
+    const { preview } = (await call()).data;
+    const both = await Promise.all([call({ confirm: true, preview }), call({ confirm: true, preview })]);
+    assert.equal(created.length, 1);
+    assert.deepEqual(both.map((r) => r.data.status).sort(), ['created', 'exists']);
   }));

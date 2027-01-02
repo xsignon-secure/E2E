@@ -4,6 +4,7 @@
  * until `confirm: true`, and it never files the same open failure twice.
  */
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { PlaywrightMcpError } from '../types/index.js';
 import type { GitInfo, ToolContext, ToolResponse } from '../types/index.js';
@@ -19,6 +20,7 @@ import { confirmBeforeWrite, declinedResult, guard, toolText } from './shared.js
 const reportIssueInput = z.object({
   index: z.number().int().min(1).optional().describe('1-based index of the failure in the last run (default 1)'),
   confirm: z.boolean().optional().describe('true files the issue; without it you get a preview (default false)'),
+  preview: z.string().optional().describe('The code from the preview the user agreed to; required with confirm'),
   note: z.string().max(4_000).optional().describe('What you found, added to the issue'),
 });
 
@@ -27,6 +29,8 @@ export const reportIssueSchema = reportIssueInput;
 
 /** Jira's search and Linear's lag behind a write, so remember what was just filed. */
 const RECENT_MS = 10 * 60_000;
+/** Issues being created right now, so two calls at once file one. */
+const creating = new Map<string, Promise<IssueRef>>();
 const recent = new Map<string, { ref: IssueRef; at: number }>();
 
 /** Forget recently filed issues (tests). */
@@ -73,13 +77,15 @@ export const reportIssueTool = {
 
       const key = `${tracker.target}\n${draft.fingerprint}`;
       const known = recentlyCreated(key) ?? (await tracker.findOpen(draft.fingerprint));
-      if (known) {
-        return toolText(`## Already reported: ${known.key}\n\nThis failure has an open issue in ${tracker.target}: ${known.url}\n\nNothing was created.`, { status: 'exists', url: known.url });
-      }
-      if (!args.confirm) {
+      const exists = (issue: IssueRef) => toolText(`## Already reported: ${issue.key}\n\nThis failure has an open issue in ${tracker.target}: ${issue.url}\n\nNothing was created.`, { status: 'exists', url: issue.url });
+      if (known) return exists(known);
+      // Another run can replace the last one while the user reads: file only what they saw.
+      const code = createHash('sha256').update(`${tracker.target}\n${draft.title}\n${draft.body}`).digest('hex').slice(0, 12);
+      if (!args.confirm || args.preview !== code) {
         return toolText(
           [
             `## Preview: new issue in ${tracker.target}`,
+            ...(args.confirm ? ['', args.preview ? '> ⚠️ This is not the issue that was previewed: the last run or the note changed. Show it to the user again.' : '> `confirm` needs the `preview` code of an issue the user has seen.'] : []),
             '',
             `**Title:** ${draft.title}`,
             '',
@@ -87,15 +93,24 @@ export const reportIssueTool = {
             '',
             '---',
             '',
-            `Nothing was sent. Everyone who can read ${tracker.target} will see this. Secrets were removed automatically; check that nothing private is left. If the user agrees, call again with \`confirm: true\`${args.note ? ' and the same `note`' : ''}.`,
+            `Nothing was sent. Everyone who can read ${tracker.target} will see this. Secrets were removed automatically; check that nothing private is left. If the user agrees, call again with \`confirm: true\`, \`preview: "${code}"\`${args.note ? ' and the same `note`' : ''}.`,
           ].join('\n'),
-          { status: 'preview' },
+          { status: 'preview', preview: code },
         );
       }
       const answer = await confirmBeforeWrite(ctx, `Create this issue in ${tracker.target}?`, `${draft.title}\n\n${draft.body}`, 'remote');
       if (answer === 'declined') return declinedResult(`creating an issue in ${tracker.target}`, { status: 'unchanged' }, 'remote');
-      const created = await tracker.create(draft);
-      recent.set(key, { ref: created, at: Date.now() });
+      const other = creating.get(key);
+      if (other) return exists(await other);
+      const request = tracker.create(draft);
+      creating.set(key, request);
+      let created: IssueRef;
+      try {
+        created = await request;
+        recent.set(key, { ref: created, at: Date.now() });
+      } finally {
+        creating.delete(key);
+      }
       return toolText(`## Created ${created.key}\n\n**${draft.title}**\n\n${created.url}`, { status: 'created', url: created.url });
     }),
 };

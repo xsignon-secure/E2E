@@ -19,7 +19,7 @@ import { parseReportJson } from '../utils/report-parser.js';
 import { childEnv, resolvePlaywrightCli, runProcess } from '../utils/playwright-runner.js';
 import { recordRun, toHistoryTests } from '../utils/run-history.js';
 import { compareRuns } from '../utils/compare-runs.js';
-import type { FixVerdict, RunComparison } from '../utils/compare-runs.js';
+import type { ComparedTest, FixVerdict, RunComparison } from '../utils/compare-runs.js';
 import { serverlessChromiumEnabled } from '../utils/serverless-chromium.js';
 import { fetchCiRun, findReports, parseCiRunRef } from '../utils/ci-artifacts.js';
 import type { FetchedRun } from '../utils/ci-artifacts.js';
@@ -104,6 +104,8 @@ interface LoadedReport {
   isFolder: boolean;
   /** Where it came from, for the result. */
   source: string;
+  /** What to know before trusting it, as quoted lines. */
+  notes: string[];
   traceDirs: string[];
   fetched?: FetchedRun;
 }
@@ -121,7 +123,7 @@ async function readReport(input: string, givenTraceDirs: string[] | undefined, r
       });
     }
     fetched = await fetchCiRun(ciRef, root, ctx.signal);
-    const { report: found, others: rest } = await findReports(fetched.dir);
+    const { report: found, others: rest } = await findReports(fetched.dir, fetched.order);
     others = rest;
     if (!found) {
       throw new PlaywrightMcpError(`No Playwright report in the run's artifacts (${fetched.artifacts.join(', ')})`, 'REPORT_MISSING', {
@@ -156,9 +158,10 @@ async function readReport(input: string, givenTraceDirs: string[] | undefined, r
     source = `\`${relativeToRoot(root, reportPath)}\``;
   }
   if (fetched) source += ` (downloaded from ${fetched.url || 'CI'}: ${fetched.artifacts.join(', ')})`;
+  const notes = (fetched?.warnings ?? []).map((warning) => `> ⚠️ ${warning.replace(/\s+/g, ' ')}`);
   if (others.length > 0) {
     const named = others.slice(0, 5).map((file) => `\`${relativeToRoot(root, file)}\``).join(', ');
-    source += `\n\n> ⚠️ ${others.length} other JSON report${others.length === 1 ? '' : 's'} in the artifacts ${others.length === 1 ? 'was' : 'were'} not loaded: ${named}${others.length > 5 ? ', …' : ''}. If the job is sharded, upload blob reports instead: they are loaded together.`;
+    notes.push(`> ⚠️ ${others.length} other JSON report${others.length === 1 ? '' : 's'} in the artifacts ${others.length === 1 ? 'was' : 'were'} not loaded: ${named}${others.length > 5 ? ', …' : ''}. If the job is sharded, upload blob reports instead: they are loaded together.`);
   }
 
   const traceDirs: string[] = [];
@@ -178,7 +181,13 @@ async function readReport(input: string, givenTraceDirs: string[] | undefined, r
       hint: 'Pass the file written by the json reporter (`reporter: [["json", { outputFile: "results.json" }]]`), or a folder of blob-report zips.',
     });
   }
-  return { parsed, reportPath, isFolder: info.isDirectory(), source, traceDirs, fetched };
+  return { parsed, reportPath, isFolder: info.isDirectory(), source, notes, traceDirs, fetched };
+}
+
+/** The outcomes with the signature of their whole error, which the history does not keep. */
+function compared(report: LoadedReport): ComparedTest[] {
+  const { outcomes } = report.parsed;
+  return toHistoryTests(outcomes).map((test, i) => ({ ...test, sig: outcomes[i].signature }));
 }
 
 const VERDICT_TEXT: Readonly<Record<FixVerdict, string>> = {
@@ -228,7 +237,7 @@ export const loadReportTool = {
           hint: 'For a GitHub run that was re-run, pass its URL ending in /attempts/1 (the attempt before the re-run) as baseline. Otherwise pass the run that failed.',
         });
       }
-      const { fetched, reportPath, isFolder, source, traceDirs, parsed } = report;
+      const { fetched, reportPath, isFolder, source, notes, traceDirs, parsed } = report;
 
       const git: GitInfo = {
         ...parsed.git,
@@ -247,7 +256,7 @@ export const loadReportTool = {
         durationMs: stats?.duration ?? 0,
         timedOut: false,
         killed: false,
-        partial: false,
+        partial: fetched?.incomplete === true,
         stats,
         failures: parsed.failures,
         failuresTruncated: parsed.failuresTruncated,
@@ -268,9 +277,13 @@ export const loadReportTool = {
 
       const withTrace = parsed.failures.filter((f) => f.tracePath).length;
       const lines = [
-        renderRunResult(result, root).replace('## Playwright run —', '## Imported run —'),
+        renderRunResult(result, root)
+          .replace('## Playwright run —', '## Imported run —')
+          .replace('— ✅ PASSED', result.partial ? '— ⚠️ INCOMPLETE, nothing failed in the part that was loaded' : '— ✅ PASSED'),
         '',
         `**Source:** ${source}${git.commit ? ` · commit \`${git.commit.slice(0, 8)}\`` : ''}${git.branch ? ` on \`${git.branch}\`` : ''}${git.buildUrl ? ` · [build](${git.buildUrl})` : ''}`,
+        ...notes.flatMap((note) => ['', note]),
+        ...(notes.length > 0 ? [''] : []),
       ];
       if (parsed.failures.length > 0) {
         lines.push(
@@ -279,8 +292,8 @@ export const loadReportTool = {
             : `**Traces:** found for ${withTrace} of ${parsed.failures.length} failure(s). Unpack the job's test-results artifact into the project and pass its folder as \`traceDirs\` to see the DOM at failure.`,
         );
       }
-      const comparison = baseline ? compareRuns(toHistoryTests(baseline.parsed.outcomes), toHistoryTests(parsed.outcomes)) : undefined;
-      if (baseline && comparison) lines.push(...renderComparison(comparison, baseline.source), '');
+      const comparison = baseline ? compareRuns(compared(baseline), compared(report)) : undefined;
+      if (baseline && comparison) lines.push(...renderComparison(comparison, [baseline.source, ...baseline.notes].join('\n\n')), '');
       lines.push(
         recorded ? '**History:** recorded; `analyze-history` now includes this run.' : '**History:** not recorded.',
         '',

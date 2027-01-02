@@ -311,6 +311,18 @@ export function errorSignature(message: string | undefined): string {
     .slice(0, 160);
 }
 
+/**
+ * Which failure this is, from the whole message: what failed and on which
+ * element. `errorSignature` of the first line alone is the same for every
+ * element that is not visible.
+ */
+export function failureSignature(message: string | undefined): string {
+  const text = (message ?? '').slice(0, 50_000);
+  const first = text.split('\n').find((line) => line.trim() !== '');
+  const element = /^\s*Locator:\s*(.+)$/m.exec(text) ?? /\bwaiting for ((?:locator|getBy|frameLocator|page\.)[^\n]+)/.exec(text) ?? /strict mode violation: ([^\n]+?) resolved to/.exec(text);
+  return `${errorSignature(first)}|${(element?.[1] ?? '').trim().slice(0, 300)}`;
+}
+
 export interface FailurePattern {
   kind: string;
   signature: string;

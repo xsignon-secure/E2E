@@ -1,6 +1,7 @@
 /** An issue leaves the machine: no secret, no mention, no unbounded text. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { buildIssue, redact } from '../dist/utils/issue-body.js';
 
@@ -103,4 +104,54 @@ test('titles, branches and paths cannot add markdown or HTML to the issue', () =
   const { body } = buildIssue(failure({ title: evil, project: evil, file: evil }), { branch: evil, buildUrl: 'https://x.io/) <b>' });
   const outside = body.replace(/^```text\n[\s\S]*?^```$/gm, '');
   assert.doesNotMatch(outside, /<|closes|\[a\]/);
+});
+
+/** What Playwright 1.66 really prints; every typed value in it is Hunter2pw or MySecretPw9. */
+const REAL = JSON.parse(readFileSync(new URL('./fixtures/playwright-messages.json', import.meta.url), 'utf8'));
+
+test('a value typed into or read from a field never reaches the issue', () => {
+  for (const [name, message] of Object.entries(REAL)) {
+    const typed = /value|attr/.test(name) ? { expected: '"MySecretPw9"', actual: '"Hunter2pw"' } : {};
+    const { title, body } = buildIssue(failure({ message, ...typed }), {});
+    assert.doesNotMatch(title + body, /Hunter2pw|MySecretPw9/, name);
+  }
+  const fill = buildIssue(failure({ message: REAL['fill disabled'] }), {}).body;
+  assert.match(fill, /waiting for locator\('#q'\)/);
+  assert.match(fill, /element is not enabled/, 'the useful part stays');
+  const visible = buildIssue(failure({ message: REAL.visible, expected: 'visible', actual: undefined }), {}).body;
+  assert.match(visible, /getByText\('Checkout'\)/);
+  assert.match(visible, /Expected: visible/);
+});
+
+test('redact knows the other ways a secret is written', () => {
+  const leaks = [
+    '{\\"access_token\\":\\"SEKRET1x\\"}', '{"otp": 7741239}', '"set-cookie": ["remember_me=SEKRET1x; Path=/", "b=SEKRET1x"]', "{ name: 'session', value: 'SEKRET1x' }", 'postgres://user:SEKRET1x@db:5432/x',
+    'password: `SEKRET1x`', 'https://hooks.slack.com/services/T000/B000/SEKRET1x', 'ya29.SEKRET1xabcdefghijk', 'card 4242 4242 7741 2395', 'https://x.io/reset/SEKRET1x', '/invite/SEKRET1x now', 'https://hooks.slack.com/services/T00000000/B00000000/SEKRET1xabcdefghijklmn', 'Password: SEKRET1x', 'token="SEKRET1x unclosed',
+    '- textbox "Card: no": SEKRET1x', "page.fill('#p', 'SEKRET1x')", 'password: "a\\"SEKRET1x"', 'x-api-key: SEKRET1x',
+  ];
+  for (const text of leaks) assert.doesNotMatch(redact(text, {}), /SEKRET1x|7741 ?239/, text);
+  assert.equal(redact('user sekret-pass and sekret-pwd in /work/app', { E2E_USER_PASS: 'sekret-pass', DB_PWD: 'sekret-pwd', PWD: '/work/app', PW_MCP_PASSTHROUGH_ENV: 'in /work' }), 'user [redacted] and [redacted] in /work/app');
+});
+
+test('the build link stays usable', () => {
+  const link = (buildUrl) => buildIssue(failure(), { buildUrl }).body;
+  assert.match(link('https://dev.azure.com/o/p/_build/results?buildId=9&view=x'), /results\?buildId=9\n/);
+  assert.match(link('https://app.circleci.com/pipelines/gh/o/r/1/workflows/0a1b2c3d-1111-4222-8333-444455556666/jobs/4'), /0a1b2c3d-1111-4222-8333-444455556666\/jobs\/4/);
+  assert.doesNotMatch(link('https://u:SEKRET@x.io/b?token=SEKRET'), /SEKRET/);
+});
+
+test('two different elements that fail the same way are two failures', () => {
+  const at = (message) => buildIssue(failure({ message }), {}).fingerprint;
+  assert.notEqual(at(REAL.visible), at(REAL.visible.replaceAll('Checkout', 'Cart')));
+  assert.notEqual(at(REAL.click), at(REAL.click.replaceAll('Pay', 'Save')));
+  assert.equal(at(REAL['have value']), at(REAL['have value'].replaceAll('Hunter2pw', 'other').replaceAll('400ms', '900ms')));
+});
+
+test('a crafted page cannot stall redaction or a whole issue', () => {
+  for (const unit of ['(/', 'eyJ-', '\\', 'token:"', "value='", '- textbox "', 'a://', '/a1-', 'fill(', 'x@', '[', 'cookie: [']) {
+    const start = performance.now();
+    buildIssue(failure({ message: unit.repeat(50_000 / unit.length) }), { consoleErrors: Array(10).fill(unit.repeat(50_000 / unit.length)) });
+    const ms = performance.now() - start;
+    assert.ok(ms < 1_000, `${unit}: ${Math.round(ms)} ms`);
+  }
 });

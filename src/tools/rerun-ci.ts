@@ -41,8 +41,10 @@ export const rerunCiTool = {
       if (plan.jobs.length === 0) {
         return toolText(`## Nothing to re-run\n\nNo job failed in ${link}.`, { status: 'unchanged', url: plan.url });
       }
+      // A job name comes from the workflow file: keep it inside its code span.
+      const names = plan.jobs.map((name) => name.replace(/\s+/g, ' ').replace(/`/g, "'").slice(0, 200));
       const count = `${plan.jobs.length} failed job${plan.jobs.length === 1 ? '' : 's'}`;
-      const what = [`**Run:** ${link}${plan.commit ? ` · commit \`${plan.commit.slice(0, 8)}\`` : ''}`, '', ...plan.jobs.slice(0, 30).map((name) => `- \`${name}\``)];
+      const what = [`**Run:** ${link}${plan.commit ? ` · commit \`${plan.commit.slice(0, 8)}\`` : ''}`, '', ...names.slice(0, 30).map((name) => `- \`${name}\``)];
       if (plan.jobs.length > 30) what.push(`- … and ${plan.jobs.length - 30} more`);
       if (ref.provider === 'github') what.push('', 'Jobs that depend on these run again too.');
       if (!args.confirm) {
@@ -51,7 +53,7 @@ export const rerunCiTool = {
           { status: 'preview', url: plan.url },
         );
       }
-      const answer = await confirmBeforeWrite(ctx, `Re-run ${count}?`, `${plan.url}\n${plan.jobs.join('\n')}`, 'remote');
+      const answer = await confirmBeforeWrite(ctx, `Re-run ${count}?`, `${plan.url}\n${names.join('\n')}`, 'remote');
       if (answer === 'declined') return declinedResult(`re-running ${count}`, { status: 'unchanged', url: plan.url }, 'remote');
       const url = await sendRerun(ref, plan, ctx.signal);
       const baseline = plan.attempt ? `${plan.url.replace(/\/attempts\/\d+$/, '')}/attempts/${plan.attempt}` : args.run.trim();

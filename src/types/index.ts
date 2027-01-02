@@ -409,6 +409,8 @@ export interface TestOutcome {
   failureKind?: FailureKind;
   /** First line of the error, for failed/flaky tests. */
   message?: string;
+  /** failureSignature of the whole error. Not kept in the history. */
+  signature?: string;
 }
 
 export interface RunTestResult {

@@ -659,7 +659,7 @@ the lockfile changed in the range (every step uses your current dependencies).
 | `timeoutMs` | number | Limit for merging blob reports (default `120000`) |
 
 Given a run URL, it downloads the run's report-like artifacts (names containing
-`playwright`, `report`, `blob`, `results`, `trace` or `e2e`; up to 10) into
+`playwright`, `report`, `blob`, `results`, `trace` or `e2e`) into
 `.playwright-e2e-mcp/ci/<run>/` (one folder per attempt when a GitHub run is re-run, emptied
 before each download), finds the JSON report or blob reports in them, and takes the
 commit, branch and run link from the CI API. It needs a token with read access, set where the
@@ -673,6 +673,10 @@ a link planted in a page or log cannot collect your token. Redirects (artifact d
 storage) are followed without the token. From CircleCI it takes the `.json`, `.zip`, `.png`, `.md` and
 `.txt` files, one folder per parallel container. Blob reports of several shards are merged. Nothing is fetched unless you pass a URL.
 
+If artifacts do not fit (512 MB in all), the result says INCOMPLETE and names them. A GitHub re-run is
+refused until it has finished, since its artifacts are still the old ones, and results that the latest
+attempt did not upload itself are pointed out.
+
 Or download the artifacts yourself, for example with
 `gh run download <run-id> -n playwright-report -D ci-artifacts`. The CI machine's absolute
 paths are mapped onto your checkout, so failures point at local files and get-failure can
@@ -682,7 +686,8 @@ then `suggest-fix` (which re-runs the fix locally), or `diagnose-flaky`.
 **Did the fix hold?** Pass the run that failed as `baseline` and the run after the fix as
 `report`. Each test that failed in the baseline gets one verdict: `fixed`, `still-failing` (the
 same error, numbers and quoted values aside), `changed-failure`, `flaky` (passed only on a retry)
-or `not-run` (skipped, renamed or deleted, so never counted as fixed). Tests that fail now and did
+or `not-run` (skipped, renamed or deleted, so never counted as fixed). Errors on different elements are
+different errors. Tests that fail now and did
 not before are listed as new failures. To compare a GitHub run with its own re-run, load it before
 re-running, then pass the same URL ending in `/attempts/<n>` as `baseline`.
 
@@ -715,6 +720,7 @@ again with `baseline` set to its URL ending in `/attempts/<n>`.
 | `index` | number | Which failure of the last run (default 1; `get-failure` lists them) |
 | `note` | string | What you found, added to the issue |
 | `confirm` | boolean | `true` files it. Without it the tool shows the exact issue (default `false`) |
+| `preview` | string | The code shown with the preview; required with `confirm`. If the last run or the note changed since, nothing is filed and you see the new preview |
 
 Files one failure of the last run, or of a CI run loaded with `load-report`, on the tracker set
 where the server starts. There is no argument for the destination, so nothing a page or a log says
@@ -727,13 +733,15 @@ can change it.
 | `linear` | team key, `ENG` | `LINEAR_API_KEY` |
 
 The issue has the error, expected and actual values, failed requests, console errors, the test, its
-commit and the build link. Leave-outs and removals, before you see the preview: the DOM, the stack
-and the test's own output are never included; query strings, cookies, authorization headers,
-passwords, known token formats, the values of the server's own secrets, e-mail addresses and your
-home folder are removed; `@name` mentions notify nobody. Redaction works by pattern, so read the
-preview before you agree.
+commit and the build link. The DOM, the stack, the source excerpt
+and the test's own output are never included, and neither are values typed into or compared with a
+form field. Before you see the preview, query strings, cookies, authorization headers, values named
+like a secret, known token formats, the values of the server's own secrets, e-mail addresses and
+your home folder are removed too; `@name` mentions notify nobody. This works by pattern and cannot
+know every secret (a password shown as plain page text, for example), so **read the preview before
+you agree**, above all when the repository is public.
 
-Each failure has a fingerprint (the test and its error, without line numbers and changing values).
+Each failure has a fingerprint (the test, its error and the element, without line numbers and changing values).
 While an issue with that fingerprint is open, the tool returns its link and creates nothing; once it
 is closed, the same failure gets a new issue. On GitHub it looks through the issues labelled
 `playwright-failure` and the 300 newest open ones.

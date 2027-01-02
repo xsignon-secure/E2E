@@ -8,6 +8,8 @@ import type { TestStatus } from '../types/index.js';
 import { errorSignature, testKey } from './run-history.js';
 import type { HistoryTest } from './run-history.js';
 
+export type ComparedTest = HistoryTest & { /** failureSignature of the whole error; without it the first line decides. */ sig?: string };
+
 /**
  * - `fixed`: failed before, passes now.
  * - `still-failing`: fails with the same error (numbers and quoted values aside).
@@ -27,16 +29,32 @@ function failed(status: TestStatus | undefined): boolean {
   return status === 'failed' || status === 'timedOut';
 }
 
-function judge(before: HistoryTest, after: HistoryTest | undefined): FixVerdict {
+function judge(before: ComparedTest, after: ComparedTest | undefined): FixVerdict {
   if (after?.status === 'passed') return 'fixed';
   if (after?.status === 'flaky') return 'flaky';
   if (!after || !failed(after.status)) return 'not-run';
-  return errorSignature(before.msg) === errorSignature(after.msg) ? 'still-failing' : 'changed-failure';
+  return (before.sig ?? errorSignature(before.msg)) === (after.sig ?? errorSignature(after.msg)) ? 'still-failing' : 'changed-failure';
 }
 
-export function compareRuns(before: HistoryTest[], after: HistoryTest[]): RunComparison {
-  const was = new Map(before.map((test) => [testKey(test), test]));
-  const now = new Map(after.map((test) => [testKey(test), test]));
+const SEVERITY: readonly TestStatus[] = ['failed', 'timedOut', 'flaky', 'passed'];
+
+/** A test can be there more than once (`repeatEach`): it is as good as its worst result. */
+function worstPerTest(tests: ComparedTest[]): Map<string, ComparedTest> {
+  const rank = (test: ComparedTest) => {
+    const at = SEVERITY.indexOf(test.status);
+    return at < 0 ? SEVERITY.length : at;
+  };
+  const worst = new Map<string, ComparedTest>();
+  for (const test of tests) {
+    const held = worst.get(testKey(test));
+    if (!held || rank(test) < rank(held)) worst.set(testKey(test), test);
+  }
+  return worst;
+}
+
+export function compareRuns(before: ComparedTest[], after: ComparedTest[]): RunComparison {
+  const was = worstPerTest(before);
+  const now = worstPerTest(after);
   return {
     verdicts: [...was].filter(([, test]) => failed(test.status)).map(([key, test]) => ({ test: key, verdict: judge(test, now.get(key)) })),
     newFailures: [...now].filter(([key, test]) => failed(test.status) && !failed(was.get(key)?.status)).map(([key]) => key),
