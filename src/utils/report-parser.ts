@@ -23,6 +23,7 @@ import type {
 } from '../types/index.js';
 import { existsSync } from 'node:fs';
 import { isAbsolutePath, isPathInside, normalizePath, relativeToRoot, resolvePath, toNativePath } from './path-utils.js';
+import { failureSignature } from './run-history.js';
 
 /** Cap so one pathological run cannot produce a megabyte tool payload. */
 const MAX_FAILURES = 25;
@@ -535,6 +536,7 @@ export function parseReport(
       if (outcome.status === 'failed' || outcome.status === 'timedOut' || outcome.status === 'flaky') {
         const message = stripAnsi(outcome.error?.message ?? '').trim();
         entry.message = (message.split('\n')[0] ?? '').slice(0, 200) || undefined;
+        if (message) entry.signature = failureSignature(message);
         entry.failureKind = classifyFailure(`${message}\n${stripAnsi(outcome.error?.stack ?? '')}`, outcome.status);
       }
       outcomes.push(entry);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizePath } from '../dist/utils/path-utils.js';
@@ -127,7 +127,7 @@ test('load-report refuses paths outside the project and restricted servers', asy
 // ---- CI run URLs (GitHub Actions / GitLab) ----
 import http from 'node:http';
 import { deflateRawSync } from 'node:zlib';
-import { parseCiRunRef, unzipInto, findReport } from '../dist/utils/ci-artifacts.js';
+import { fetchCiRun, parseCiRunRef, unzipInto, findReport } from '../dist/utils/ci-artifacts.js';
 
 const CRC = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -238,4 +238,218 @@ test('load-report downloads a GitHub Actions run and loads its report', async ()
     if (saved.api === undefined) delete process.env.PW_MCP_GITHUB_API; else process.env.PW_MCP_GITHUB_API = saved.api;
     if (saved.token === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = saved.token;
   }
+});
+
+/** A fake GitHub API for run 123 whose attempt and artifacts the test can change between loads. */
+async function fakeGithubRun(state, fn) {
+  const server = http.createServer((req, res) => {
+    const base = '/repos/acme/shop/actions/runs/123';
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    if (req.url === base) return res.end(JSON.stringify({ run_attempt: state.attempt, status: state.status, run_started_at: state.startedAt, head_sha: 'feedface1234', head_branch: 'fix-cart', html_url: 'https://github.com/acme/shop/actions/runs/123' }));
+    if (req.url.startsWith(`${base}/artifacts`)) {
+      const page = Number(new URL(req.url, origin).searchParams.get('page') ?? 1);
+      return res.end(JSON.stringify({ artifacts: state.artifacts.map((a, i) => ({ name: a.name, created_at: a.created_at, size_in_bytes: a.size, archive_download_url: `${origin}/dl/${i}` })).slice((page - 1) * 100, page * 100) }));
+    }
+    const match = /^\/dl\/(\d+)$/.exec(req.url);
+    if (match && state.artifacts[Number(match[1])].broken) { res.statusCode = 500; return res.end(); }
+    if (match) return res.end(zip(state.artifacts[Number(match[1])].files));
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const saved = { api: process.env.PW_MCP_GITHUB_API, token: process.env.GITHUB_TOKEN };
+  process.env.PW_MCP_GITHUB_API = `http://127.0.0.1:${server.address().port}`;
+  process.env.GITHUB_TOKEN = 'test-token';
+  try {
+    return await fn(normalizePath(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'pwmcp-ci-')))));
+  } finally {
+    server.close();
+    if (saved.api === undefined) delete process.env.PW_MCP_GITHUB_API; else process.env.PW_MCP_GITHUB_API = saved.api;
+    if (saved.token === undefined) delete process.env.GITHUB_TOKEN; else process.env.GITHUB_TOKEN = saved.token;
+  }
+}
+
+const RUN_123 = 'https://github.com/acme/shop/actions/runs/123';
+
+function passingReport() {
+  const report = ciReport();
+  report.stats = { expected: 2, unexpected: 0, flaky: 0, skipped: 0, duration: 3_000 };
+  report.suites[0].specs[0].tests[0].results = [{ status: 'passed', retry: 0, duration: 700 }];
+  return report;
+}
+
+test('a re-run loads the newest artifact, not files left from the first attempt', async () => {
+  const state = {
+    attempt: 2,
+    // Listed newest first here and oldest first below: the order must not matter.
+    artifacts: [
+      { name: 'report', created_at: '2026-12-02T10:00:00Z', files: [['results.json', JSON.stringify(passingReport())]] },
+      { name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] },
+    ],
+  };
+  await fakeGithubRun(state, async (root) => {
+    for (const reverse of [false, true]) {
+      if (reverse) state.artifacts.reverse();
+      const run = await fetchCiRun(parseCiRunRef(RUN_123), root);
+      assert.equal(run.attempt, 2);
+      assert.match(run.dir, /github-123-2$/);
+      assert.deepEqual(run.artifacts, ['report']);
+      assert.equal(JSON.parse(readFileSync(await findReport(run.dir), 'utf8')).stats.unexpected, 0);
+    }
+  });
+});
+
+test('loading a run again keeps no file that the newest artifact does not have', async () => {
+  const state = { attempt: 1, artifacts: [{ name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }] };
+  await fakeGithubRun(state, async (root) => {
+    const first = await fetchCiRun(parseCiRunRef(RUN_123), root);
+    state.artifacts[0].files = [['other/results.json', JSON.stringify(passingReport())]];
+    const again = await fetchCiRun(parseCiRunRef(RUN_123), root);
+    assert.equal(again.dir, first.dir);
+    assert.equal(await findReport(again.dir), `${again.dir}/report/other/results.json`);
+    // Another attempt gets its own folder and leaves the first one readable.
+    state.attempt = 2;
+    const second = await fetchCiRun(parseCiRunRef(RUN_123), root);
+    assert.notEqual(second.dir, first.dir);
+    assert.ok(await findReport(first.dir));
+  });
+});
+
+test('baseline says whether the fix held between two attempts of one run', async () => {
+  const state = { attempt: 1, artifacts: [{ name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }] };
+  await fakeGithubRun(state, async (root) => {
+    const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+    const call = async (args) => {
+      const result = await loadReportTool.handler(args, ctx);
+      return { text: result.content[0].text, isError: result.isError === true, data: result.structuredContent };
+    };
+    assert.equal((await call({ report: RUN_123 })).isError, false);
+
+    state.attempt = 2;
+    state.artifacts.push({ name: 'report', created_at: '2026-12-02T10:00:00Z', files: [['results.json', JSON.stringify(passingReport())]] });
+    const held = await call({ report: RUN_123, baseline: `${RUN_123}/attempts/1` });
+    assert.equal(held.isError, false, held.text);
+    assert.match(held.text, /### Compared with the baseline/);
+    assert.match(held.text, /adds an item.*\|.*fixed/);
+    assert.deepEqual(held.data.comparison.newFailures, []);
+    assert.deepEqual(held.data.comparison.verdicts.map((v) => v.verdict), ['fixed']);
+    assert.equal(ctx.store.lastRun.result.failures.length, 0, 'the last run is the report, not the baseline');
+
+    const same = await call({ report: RUN_123, baseline: RUN_123 });
+    assert.equal(same.isError, true);
+    assert.match(same.text, /\/attempts\/1/);
+  });
+});
+
+test('an attempt that was never loaded says to load it before re-running', async () => {
+  const state = { attempt: 3, artifacts: [{ name: 'report', created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }] };
+  await fakeGithubRun(state, async (root) => {
+    const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+    const result = await loadReportTool.handler({ report: RUN_123, baseline: `${RUN_123}/attempts/2` }, ctx);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /attempt 2/i);
+    assert.match(result.content[0].text, /before re-running/);
+    assert.ok(!ctx.store.lastRun, "nothing was loaded");
+  });
+});
+
+test('baseline takes a report file too, and lists new failures', async () => {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'pw-load-')));
+  writeFileSync(path.join(root, 'before.json'), JSON.stringify(passingReport()));
+  writeFileSync(path.join(root, 'after.json'), JSON.stringify(ciReport()));
+  const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+  const result = await loadReportTool.handler({ report: 'after.json', baseline: 'before.json' }, ctx);
+  assert.match(result.content[0].text, /New failures/);
+  assert.equal(result.structuredContent.comparison.newFailures.length, 1);
+  const outside = await loadReportTool.handler({ report: 'after.json', baseline: '../x.json' }, ctx);
+  assert.equal(outside.isError, true);
+});
+
+test('a second JSON report in the artifacts is named, not silently ignored', async () => {
+  const artifacts = ['report-shard-1', 'report-shard-2'].map((name) => ({ name, created_at: '2026-12-01T10:00:00Z', files: [['results.json', JSON.stringify(ciReport())]] }));
+  await fakeGithubRun({ attempt: 1, artifacts }, async (root) => {
+    const ctx = { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root };
+    const both = (await loadReportTool.handler({ report: RUN_123 }, ctx)).content[0].text;
+    assert.match(both, /1 other JSON report/);
+    assert.match(both, /report-shard-2\/results\.json/);
+    artifacts.pop();
+    assert.doesNotMatch((await loadReportTool.handler({ report: RUN_123 }, ctx)).content[0].text, /other JSON report/);
+  });
+});
+
+const loaded = async (root, args) => {
+  const result = await loadReportTool.handler(args, { logger: logger.child({ tool: 'test' }), store: createToolStore(), projectRoot: root });
+  return result.content[0].text;
+};
+const json = (name, created_at, report) => ({ name, created_at, files: [['results.json', JSON.stringify(report)]] });
+
+test('every artifact of a big sharded run is fetched, over several pages', async () => {
+  const artifacts = Array.from({ length: 130 }, (_, i) => ({ name: `blob-report-${i + 1}`, created_at: '2026-12-01T10:00:00Z', files: [[`report-${i + 1}.zip`, 'x']] }));
+  await fakeGithubRun({ attempt: 1, artifacts }, async (root) => {
+    const run = await fetchCiRun(parseCiRunRef(RUN_123), root);
+    assert.equal(run.artifacts.length, 130);
+    assert.deepEqual(run.warnings, []);
+    assert.equal(readdirSync(await findReport(run.dir)).length, 130);
+  });
+});
+
+test('a run with artifacts left out is never shown as passed', async () => {
+  const artifacts = [json('report', '2026-12-01T10:00:00Z', passingReport()), { ...json('blob-report-2', '2026-12-01T10:00:00Z', ciReport()), size: 600 * 1024 * 1024 }];
+  await fakeGithubRun({ attempt: 1, artifacts }, async (root) => {
+    const text = await loaded(root, { report: RUN_123 });
+    assert.match(text, /INCOMPLETE/);
+    assert.match(text, /blob-report-2/);
+    assert.doesNotMatch(text, /✅ PASSED/);
+  });
+});
+
+test('a re-run that has not finished is not read as the new result', async () => {
+  const state = { attempt: 2, status: 'in_progress', startedAt: '2026-12-02T09:00:00Z', artifacts: [json('report', '2026-12-01T10:00:00Z', ciReport())] };
+  await fakeGithubRun(state, async (root) => {
+    assert.match(await loaded(root, { report: RUN_123 }), /still running/);
+    state.attempt = 1;
+    state.startedAt = '2026-12-01T09:00:00Z';
+    assert.match(await loaded(root, { report: RUN_123 }), /has not finished/, 'a first attempt loads, with a warning');
+  });
+});
+
+test('results left from the attempt before are said to be that', async () => {
+  const state = { attempt: 2, status: 'completed', startedAt: '2026-12-02T09:00:00Z', artifacts: [json('report', '2026-12-01T10:00:00Z', ciReport())] };
+  await fakeGithubRun(state, async (root) => {
+    const text = await loaded(root, { report: RUN_123 });
+    assert.match(text, /^> ⚠️ .*earlier attempt.*report\. That is right for jobs that did not run again\.$/m);
+    assert.match(text, /^\*\*Source:\*\*.*commit `feedface`/m);
+    state.artifacts = [json('report', '2026-12-02T10:00:00Z', ciReport())];
+    assert.doesNotMatch(await loaded(root, { report: RUN_123 }), /earlier attempt/);
+  });
+});
+
+test('artifact names with the attempt number: the newest one is the result', async () => {
+  const old = json('report-1', '2026-12-01T10:00:00Z', ciReport());
+  const fresh = json('report-2', '2026-12-02T10:00:00Z', passingReport());
+  const state = { attempt: 2, status: 'completed', startedAt: '2026-12-02T09:00:00Z', artifacts: [old, fresh] };
+  await fakeGithubRun(state, async (root) => {
+    const text = await loaded(root, { report: RUN_123 });
+    assert.match(text, /✅ PASSED/);
+    assert.match(text, /report-1/, 'what was left out is named');
+    // Shard numbers look the same, but shard 2 was there before the re-run too.
+    state.artifacts = [old, json('report-2', '2026-12-01T10:00:00Z', ciReport()), fresh];
+    assert.deepEqual((await fetchCiRun(parseCiRunRef(RUN_123), root)).artifacts.sort(), ['report-1', 'report-2']);
+  });
+});
+
+test('a download that broke off is not accepted later as that attempt', async () => {
+  const state = { attempt: 1, artifacts: [json('report', '2026-12-01T10:00:00Z', passingReport()), { ...json('test-results', '2026-12-01T10:00:00Z', {}), broken: true }] };
+  await fakeGithubRun(state, async (root) => {
+    assert.match(await loaded(root, { report: RUN_123 }), /500/);
+    state.attempt = 2;
+    assert.match(await loaded(root, { report: `${RUN_123}/attempts/1` }), /not loaded/);
+  });
+});
+
+test('an artifact folder called all-blob-reports is read like any other', async () => {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'pwmcp-abr-')));
+  mkdirSync(path.join(root, 'all-blob-reports'));
+  writeFileSync(path.join(root, 'all-blob-reports', 'report-1.zip'), 'x');
+  assert.ok(await findReport(normalizePath(root)));
 });

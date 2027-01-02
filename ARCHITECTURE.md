@@ -29,7 +29,7 @@ for projects without Node Playwright, such as pytest-playwright suites and the D
 ## 1. Tool definitions cost tokens on every request
 
 An MCP client sends every tool's name, description and input schema with every model
-request. All twenty-one tools cost about 13k tokens; that is paid again on each turn, whether or
+request. All twenty-three tools cost about 13k tokens; that is paid again on each turn, whether or
 not a tool is called.
 
 Decisions that follow from this:
@@ -102,7 +102,8 @@ default. There is no telemetry and no account.
   from the page tools that no mock answers, so steps pointed at a real environment cannot
   place an order or delete data.
 - **CI downloads** (`src/utils/ci-artifacts.ts`) happen only when `load-report` is given a
-  GitHub Actions run or GitLab job URL, with the user's own `GITHUB_TOKEN` / `GITLAB_TOKEN`.
+  GitHub Actions, GitLab, CircleCI or Azure DevOps run URL, with the user's own token.
+  `rerun-ci` and `report-issue` write to CI or an issue tracker, only after `confirm: true`.
   The token is sent only to the API host the URL names, every URL passes the private-address
   policy, and archives are unpacked inside `.playwright-e2e-mcp/ci/` with entries that would
   escape the folder dropped.

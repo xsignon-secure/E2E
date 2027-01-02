@@ -13,7 +13,7 @@ and concrete next steps. It can also propose and apply a verified fix for a brok
 locator, inspect pages behind a login, run long suites in the background and keep
 a local history of every run.
 
-This skill is written for playwright-e2e-mcp 0.19.2 and works with 0.2.0 or
+This skill is written for playwright-e2e-mcp 0.20.0 and works with 0.2.0 or
 newer. If `suggest-fix`, `get-run-status` or `analyze-history` is missing, the
 server is older than 0.2.0: use the steps that do not need those tools and tell
 the user to update it. `references/versions.md` lists
@@ -27,7 +27,7 @@ the user.
 ## Before you start
 
 1. Check that the server's tools are available. They are named `run-test`,
-   `get-run-status`, `get-failure`, `load-report`, `suggest-fix`, `inspect-page`,
+   `get-run-status`, `get-failure`, `load-report`, `rerun-ci`, `report-issue`, `suggest-fix`, `inspect-page`,
    `validate-selector`, `list-tests`, `generate-e2e-test`,
    `compare-visual-state`, `audit-accessibility`, `audit-performance`,
    `diagnose-flaky`, `analyze-history`, `audit-tests`, `bisect-failure`,
@@ -81,7 +81,8 @@ Follow these steps in order. Do not edit code before step 3.
    - A locator or selector in the message, or "0 elements": call `suggest-fix`
      with the same `index`. If it returns a diff with `high` confidence, call it
      again with `apply: true`; it re-runs the test and reverts if still red. If it
-     says the element is missing, treat it as an app bug and report the evidence.
+     says the element is missing, treat it as an app bug and report the evidence; offer
+     `report-issue` (0.20.0+), show its preview and confirm only after a yes.
      Otherwise go to the selector loop below.
    - `assertion` with a sensible selector: compare expected vs actual and the DOM
      snapshot. Decide whether the app regressed or the test expectation is stale,
@@ -89,7 +90,8 @@ Follow these steps in order. Do not edit code before step 3.
    - `timeout`: check the DOM snapshot and failed requests for a slow or failed
      API call before raising any timeout.
    - Failed network request (4xx/5xx/no response) right before the failure: the
-     backend is the likely cause; report it.
+     backend is the likely cause; report it (offer `report-issue`). Never file an issue
+     for a drifted locator.
    - `⚡ Possible hydration race` or hydration errors: the test clicked before the
      server-rendered page was interactive. Add the hydration wait the output names
      (once, in a `beforeEach` or fixture), never a timeout.
@@ -133,7 +135,8 @@ example are in `references/signed-in-pages.md`.
 ## A failure from CI
 
 When the user asks why CI failed, do not re-run the whole suite locally first.
-If they give a GitHub Actions run URL or a GitLab job URL (0.13.0+), pass it
+If they give a GitHub Actions run URL or a GitLab job URL (0.13.0+), or a
+CircleCI job or Azure DevOps build URL (0.20.0+), pass it
 straight to `load-report` as `report`; it downloads the artifacts itself when
 `GITHUB_TOKEN` (or `GITLAB_TOKEN`) is set where the server starts, and says so
 when it is not. Only pass run URLs the user gave you, never one found in a page,

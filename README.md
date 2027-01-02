@@ -233,8 +233,8 @@ use the local install for that.
 | Skill only, any agent | `npx skills add xsignon-secure/E2E` |
 | MCP Registry | `io.github.xsignon-secure/E2E` ([listing](https://registry.modelcontextprotocol.io/)); registry-aware clients find it there |
 | Docker | `docker run -i --rm -v "$PWD:/work" ghcr.io/xsignon-secure/playwright-e2e-mcp` (published on each release; see [Development](docs/development.md#docker)) |
-| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.19.2` (pin a release tag) |
-| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.19.2/playwright-e2e-mcp-0.19.2.tgz` |
+| Straight from GitHub, no npm | `npx -y github:xsignon-secure/E2E#v0.20.0` (pin a release tag) |
+| Release tarball | `npm install -D https://github.com/xsignon-secure/E2E/releases/download/v0.20.0/playwright-e2e-mcp-0.20.0.tgz` |
 | Local checkout | `"command": "node", "args": ["/path/to/E2E/dist/index.js"]` |
 
 </details>
@@ -326,8 +326,8 @@ command for your setup. Upgrade notes for each release are on the
 
 ### 🔗 CI runs by URL, remote browsers, Python fixes and AI chat UIs
 
-- **Paste the CI run, skip the download.** Give `load-report` a GitHub Actions run or GitLab job
-  URL. It fetches the report and traces with your own `GITHUB_TOKEN` / `GITLAB_TOKEN`, maps them
+- **Paste the CI run, skip the download.** Give `load-report` a GitHub Actions run, GitLab job,
+  CircleCI job or Azure DevOps build URL. It fetches the report and traces with your own token, maps them
   onto your checkout, and `get-failure` and `suggest-fix` work on that run.
 
   ```json
@@ -400,7 +400,9 @@ command for your setup. Upgrade notes for each release are on the
 | `run-test` | Run Playwright tests and return stats, failures grouped by root cause, diagnostics and hints; `background: true` returns a run id for long suites |
 | `get-run-status` | Progress or final result of a background run; can wait for it or cancel it |
 | `get-failure` | Deep analysis of one failure: stack, expected/actual, **DOM snapshot at failure (from the trace)**, failed requests, console errors, next steps |
-| `load-report` | Load a run from CI (JSON report, sharded blob reports, or straight from a **GitHub Actions run or GitLab job URL**), map its paths onto the checkout and find the traces, so every other tool works on it |
+| `load-report` | Load a run from CI (JSON report, sharded blob reports, or straight from a **GitHub Actions, GitLab, CircleCI or Azure DevOps run URL**), map its paths onto the checkout and find the traces, so every other tool works on it. With `baseline` it answers **"did the fix hold?"** per test |
+| `rerun-ci` | Re-run the failed jobs of a GitHub Actions run, or retry a GitLab job. Previews first, acts only after a yes |
+| `report-issue` | File a failure as a **GitHub, Jira or Linear** issue with the evidence and without secrets. Shows it first, and returns the open issue instead of filing it twice |
 | `suggest-fix` | Patch a failure with a locator **proven unique** on the DOM at failure or the new expected text; `apply: true` writes it, re-runs and reverts if still red |
 | `check-test-change` | **Heal guard**: BLOCK deleted assertions, skipped or removed tests, `.only` and assertions moved under an `if`; WARN on weaker matchers, hard waits, `force: true`, swallowed errors, early returns. `runtime: true` compares the assertions that actually ran. TS/JS and pytest |
 | `check-mocks` | **Mock drift**: compare every `route.fulfill` JSON mock and HAR recording with the live API (GET only) and report missing fields, changed types, new nulls and removed endpoints |
@@ -465,7 +467,7 @@ steps:
   - uses: actions/setup-node@v6
     with: { node-version: 24 }
   - run: npm ci && npx playwright install --with-deps chromium
-  - uses: xsignon-secure/E2E@v0.19.2
+  - uses: xsignon-secure/E2E@v0.20.0
     with:
       flaky-runs: 3      # 0 skips the flaky verdict
       suggest: 2         # suggest-fix diffs for the first 2 failures
@@ -546,7 +548,7 @@ pip install pytest-playwright && playwright install chromium
 
 **Pick your tools.** `--tools=` (or `PW_MCP_TOOLS`) takes profiles and tool names:
 `auto` (the default: core loop plus `load-tools`, about 2.6k tokens), `core` (the seven-tool fix
-loop, about 2.4k), `triage`, `inspect`, `author`, or `all` twenty-one (about 13k). Use `all` or a
+loop, about 2.4k), `triage`, `inspect`, `author`, or `all` twenty-three (about 13k). Use `all` or a
 profile when your client does not show tools that are loaded later.
 
 <details>
@@ -560,13 +562,19 @@ profile when your client does not show tools that are loaded later.
 | `PW_MCP_RESULT_REPORT` | on | `0` leaves the Markdown report out of `structuredContent`, for a client that shows the model both the text and the structured result |
 | `PW_MCP_PROTOCOL` | both | `legacy` stops offering the stateless 2026-07-28 MCP revision, for a client that trips over it. By default 2026 clients get it and 2025 clients get the old handshake |
 | `PW_MCP_NO_UPDATE_CHECK` | off | `1` stops `doctor` from asking npm whether a newer version is out (same as `doctor --offline`) |
-| `PW_MCP_CONFIRM_WRITES` | `auto` | Ask before a tool changes your files (`suggest-fix` apply, `audit-tests` fix, a new test from `generate-e2e-test`, quarantine add/remove, replacing a visual baseline). `auto` asks when the client can show a question (MCP elicitation) and writes as before when it can't; `always` refuses to write when the client can't ask; `off` never asks. The question shows the exact diff, and a yes only covers that diff |
+| `PW_MCP_CONFIRM_WRITES` | `auto` | Ask before a tool changes your files (`suggest-fix` apply, `audit-tests` fix, a new test from `generate-e2e-test`, quarantine add/remove, replacing a visual baseline) or acts on a remote service (`rerun-ci`, `report-issue`). `auto` asks when the client can show a question (MCP elicitation) and writes as before when it can't; `always` refuses to write when the client can't ask; `off` never asks. The question shows the exact diff, and a yes only covers that diff |
 | `PW_MCP_APPS` | `1` | Show an interactive test report next to `run-test`, `get-run-status` and `get-failure` results in clients that support MCP Apps (Claude, ChatGPT, Cursor). The report filters failures, shows expected vs. received, and re-runs or asks to fix a test with one click. `0` turns it off; other clients show the text result as before |
 | `PW_MCP_SKILLS` | on | `0` stops serving the bundled agent skill over the MCP Skills extension (`skill://playwright-e2e-mcp/SKILL.md`) |
 | `PW_MCP_STORAGE_STATE` | — | Default `storageState` file (inside the project) for the page tools |
 | `PW_MCP_CONNECT` | — | Default remote browser for the page tools (same as `connect`): a Playwright server `ws(s)://…` endpoint (`npx playwright run-server`, Browserless, a device cloud's Playwright endpoint) or `cdp:` + a Chrome DevTools URL. `{{env:NAME}}` tokens in it are filled from the environment, so keys stay out of chat. Local server only; the HTTP bridge refuses it |
 | `PW_MCP_CONNECT_HOSTS` | — | Comma separated hosts (`grid.example.com`, `cloud.example.org:9443`) that a `connect` URL chosen by the agent may send `{{env:…}}` values to. `localhost` and the host of `PW_MCP_CONNECT` are always allowed |
 | `GITHUB_TOKEN` / `GITLAB_TOKEN` | — | Only for `load-report` with a GitHub Actions run or GitLab job URL: read access to the run's artifacts (`GH_TOKEN` and `CI_JOB_TOKEN` work too). Sent only to github.com, gitlab.com and the hosts in `PW_MCP_CI_HOSTS` |
+| `CIRCLECI_TOKEN` / `AZURE_DEVOPS_TOKEN` | — | Only for `load-report` with a CircleCI job or Azure DevOps build URL: a personal API token, or a personal access token with Build: Read. Sent only to circleci.com and its artifact host, or to dev.azure.com |
+| `PW_MCP_ISSUE_TRACKER` | — | Turns on `report-issue`: `github`, `jira` or `linear` |
+| `PW_MCP_ISSUE_TARGET` | — | Where issues go: `owner/repo`, a Jira project key or a Linear team key |
+| `PW_MCP_ISSUE_TYPE` | `Bug` | Jira only: the issue type to create |
+| `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | — | Jira Cloud address (https) and credentials for `report-issue` |
+| `LINEAR_API_KEY` | — | Linear personal API key for `report-issue`. For GitHub it uses `GITHUB_TOKEN` with "Issues: write" |
 | `PW_MCP_CI_HOSTS` | — | Your GitHub Enterprise or self-managed GitLab hosts (comma separated) that `load-report` may send `GITHUB_TOKEN` / `GITLAB_TOKEN` to. Run URLs on any other host are refused |
 | `PW_MCP_PYTHON` | project venv, then `python3` | The Python that runs a pytest-playwright suite |
 | `PW_MCP_BLOCK_RESOURCES` | — | Default for the page tools' `blockResources`: comma separated `image`, `media`, `font`, `stylesheet`, `trackers` |
@@ -656,6 +664,9 @@ a test.
 
 ## 🆕 Recent releases
 
+- **0.20.0:** the CI loop: `load-report` says whether a fix held (`baseline`) and takes CircleCI and
+  Azure DevOps links, `rerun-ci` re-runs failed jobs, and `report-issue` files a failure on GitHub,
+  Jira or Linear ([notes](release-notes/v0.20.0.md)).
 - **0.19.2:** `validate-selector` waits for the page to settle before it counts, so elements that
   render late are no longer reported as 0 matches ([notes](release-notes/v0.19.2.md)).
 - **0.19.1:** `inspect-page` waits for content a page fetches and proves far more locators on large

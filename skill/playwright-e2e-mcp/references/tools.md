@@ -50,7 +50,8 @@ Loads a run from CI (0.5.0+) so the other tools work on it.
 
 | Argument | Type | Notes |
 | --- | --- | --- |
-| `report` | string | Required: JSON report inside the project, a folder of blob-report zips from sharded jobs (merged with `playwright merge-reports`), or (0.13.0+) a GitHub Actions run URL / GitLab job URL, downloaded with `GITHUB_TOKEN` / `GITLAB_TOKEN` |
+| `report` | string | Required: JSON report inside the project, a folder of blob-report zips from sharded jobs (merged with `playwright merge-reports`), or (0.13.0+) a GitHub Actions run URL / GitLab job URL, or (0.20.0+) a CircleCI job URL / Azure DevOps build URL, downloaded with `GITHUB_TOKEN` / `GITLAB_TOKEN` |
+| `baseline` | string | An earlier run to compare with, same forms as `report` (0.20.0+). Each test that failed there gets `fixed`, `still-failing`, `changed-failure`, `flaky` or `not-run`; new failures are listed. For a re-run of the same GitHub run: load it before re-running, then pass its URL ending in `/attempts/<n>` |
 | `traceDirs` | string[] | Where the job's `test-results` artifact was unpacked (default: the report's folder and its parent) |
 | `commit`, `branch` | string | Override the report metadata |
 | `record` | boolean | Add the run to the history (default true) |
@@ -60,6 +61,34 @@ CI paths are mapped onto the checkout (the CI root is the folder of the
 report's config file). Returns the usual run result headed "Imported run", the
 source, commit and build link, and how many failures have a trace. The run
 becomes the last run for `get-failure`, `suggest-fix` and `diagnose-flaky`.
+
+## rerun-ci (0.20.0+)
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `run` | string | Required: GitHub Actions run URL or GitLab job URL |
+| `confirm` | boolean | `true` re-runs; without it you get a preview |
+
+Re-runs the failed jobs (and the jobs that depend on them) on the same commit, so
+it shows whether a failure is flaky; push a new fix instead. Show the user the
+preview and pass `confirm: true` only after they agree: jobs can deploy or cost
+minutes. Load the run with `load-report` first to compare the attempts afterwards.
+
+## report-issue (0.20.0+)
+
+| Argument | Type | Notes |
+| --- | --- | --- |
+| `index` | number | Which failure of the last run (default 1) |
+| `note` | string | What you found; added to the issue |
+| `confirm` | boolean | `true` files it; without it you get the exact issue as a preview |
+| `preview` | string | The code from that preview; required with `confirm` |
+
+Files the failure on the GitHub, Jira or Linear project set with
+`PW_MCP_ISSUE_TRACKER` and `PW_MCP_ISSUE_TARGET`. Returns `status: "exists"` with
+the link when that failure already has an open issue. Show the user the preview
+and pass `confirm: true` with its `preview` code (and the same `note`) only after
+they agree. If you get another preview back, the last run changed: show it again.
+Secrets are removed by pattern, so also check the preview for anything private.
 
 ## inspect-page
 

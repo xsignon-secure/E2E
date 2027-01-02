@@ -122,7 +122,7 @@ codex mcp add playwright-e2e-remote --url https://playwright-e2e-mcp.vercel.app/
 
 | Works on the hosted endpoint | Needs the local install |
 | --- | --- |
-| `inspect-page`, `validate-selector`, `audit-accessibility`, `audit-performance` and `check-links` on public URLs (Chromium only; private and loopback addresses are refused) | `run-test`, `diagnose-flaky`, `suggest-fix`, `generate-e2e-test` and `load-report` need your project; `compare-visual-state` needs somewhere to keep baselines |
+| `inspect-page`, `validate-selector`, `audit-accessibility`, `audit-performance` and `check-links` on public URLs (Chromium only; private and loopback addresses are refused) | `run-test`, `diagnose-flaky`, `suggest-fix`, `generate-e2e-test` and `load-report` need your project; `rerun-ci` and `report-issue` use your own tokens; `compare-visual-state` needs somewhere to keep baselines |
 | `list-tests` and `get-failure` (a self-hosted bridge without a token serves these and `analyze-history`) | Firefox and WebKit, and pages on `localhost` or your private network |
 
 The browser is [`@sparticuz/chromium`](https://github.com/Sparticuz/chromium), a Chromium

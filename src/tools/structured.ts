@@ -105,6 +105,13 @@ export const toolOutputSchema = z.object({
     )
     .optional(),
   url: z.string().optional(),
+  // load-report with a baseline
+  comparison: z
+    .object({
+      verdicts: z.array(z.object({ test: z.string(), verdict: z.enum(['fixed', 'still-failing', 'changed-failure', 'flaky', 'not-run']) })),
+      newFailures: z.array(z.string()),
+    })
+    .optional(),
   // check-links
   pages: z.number().int().optional().describe('check-links: pages whose links were read'),
   links: z
@@ -147,6 +154,7 @@ export const toolOutputSchema = z.object({
   locator: z.string().optional().describe('a verified unique locator for the first match'),
   httpStatus: z.number().int().optional().describe("the page's HTTP status"),
   // tools that change files: the person said no, so nothing was written
+  preview: z.string().optional().describe('code of this preview; pass it with confirm'),
   declined: z.boolean().optional().describe('the person declined the change; nothing was written'),
   // save-login
   path: z.string().optional().describe('save-login: the storageState file, relative to the project'),
@@ -193,6 +201,9 @@ const TOOL_FIELDS: Readonly<Record<string, ReadonlyArray<keyof StructuredResult>
   'run-test': ['run', 'runId', 'status'],
   'get-run-status': ['run', 'runId', 'status'],
   'get-failure': ['failure', 'index', 'total'],
+  'load-report': ['comparison'],
+  'report-issue': ['status', 'url', 'preview', 'declined'],
+  'rerun-ci': ['status', 'url', 'declined'],
   'list-tests': ['tests', 'total', 'truncated'],
   'diagnose-flaky': ['verdict', 'tests'],
   'suggest-fix': ['fix', 'applied', 'verified', 'declined'],

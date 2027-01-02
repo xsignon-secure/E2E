@@ -141,11 +141,11 @@ export interface ToolContext {
    */
   progress?: (progress: number, total?: number, message?: string) => void;
   /**
-   * Ask the person before changing files (see utils/confirm.ts). Throws
+   * Ask the person before changing files or acting on a remote service (see utils/confirm.ts). Throws
    * ConfirmationPending when the client has to show the question first.
    * Absent in direct calls (tests, the CLI), which never ask.
    */
-  confirmWrite?: (request: { title: string; detail: string }) => Promise<'approved' | 'declined' | 'not-asked'>;
+  confirmWrite?: (request: { title: string; detail: string; scope?: 'files' | 'remote' }) => Promise<'approved' | 'declined' | 'not-asked'>;
 }
 
 /**
@@ -409,6 +409,8 @@ export interface TestOutcome {
   failureKind?: FailureKind;
   /** First line of the error, for failed/flaky tests. */
   message?: string;
+  /** failureSignature of the whole error. Not kept in the history. */
+  signature?: string;
 }
 
 export interface RunTestResult {

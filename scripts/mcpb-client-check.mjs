@@ -47,6 +47,8 @@ const EXPECTED_TOOLS = [
   'list-tests',
   'load-report',
   'quarantine',
+  'report-issue',
+  'rerun-ci',
   'run-test',
   'save-login',
   'suggest-fix',

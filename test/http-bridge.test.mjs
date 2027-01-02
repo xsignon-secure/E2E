@@ -101,7 +101,7 @@ test('initialize handshake answers with server info', async () => {
   assert.match(res.headers.get('content-type') ?? '', /(?:application\/json|text\/event-stream)/);
 });
 
-test('tools/list exposes all twenty-one tools', async () => {
+test('tools/list exposes all twenty-three tools', async () => {
   const { res, json } = await post({
     jsonrpc: '2.0',
     id: 2,
@@ -129,6 +129,8 @@ test('tools/list exposes all twenty-one tools', async () => {
     'list-tests',
     'load-report',
     'quarantine',
+    'report-issue',
+    'rerun-ci',
     'run-test',
     'save-login',
     'suggest-fix',

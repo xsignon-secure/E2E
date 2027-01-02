@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Hosted endpoint](hosted-endpoint.md) · [Development](development.md)
 
-Every argument of the twenty-one tools, with example output. Over stdio the server starts with the
+Every argument of the twenty-three tools, with example output. Over stdio the server starts with the
 core tools; `load-tools` turns on the others (`--tools=all` lists them all). The short list is in the
 [README](../README.md#-tools).
 
@@ -651,29 +651,103 @@ the lockfile changed in the range (every step uses your current dependencies).
 
 | Argument | Type | Description |
 | --- | --- | --- |
-| `report` | string | A Playwright JSON report inside the project (e.g. `ci-artifacts/results.json`), a folder of blob-report zips from sharded jobs (merged with the project's `playwright merge-reports`), or a CI run URL: `https://github.com/<owner>/<repo>/actions/runs/<id>` or `https://<gitlab-host>/<group>/<project>/-/jobs/<id>` (required) |
+| `report` | string | A Playwright JSON report inside the project (e.g. `ci-artifacts/results.json`), a folder of blob-report zips from sharded jobs (merged with the project's `playwright merge-reports`), or a CI run URL: `https://github.com/<owner>/<repo>/actions/runs/<id>` `https://<gitlab-host>/<group>/<project>/-/jobs/<id>`, `https://app.circleci.com/pipelines/…/jobs/<number>` or `https://dev.azure.com/<org>/<project>/_build/results?buildId=<id>` (required) |
+| `baseline` | string | An earlier run to compare with, in the same forms as `report`: answers "did the fix hold?" (0.20.0+) |
 | `traceDirs` | string[] | Folders inside the project where the job's `test-results` artifact was unpacked (default: the report's folder and its parent) |
 | `commit` / `branch` | string | Override what the report's metadata says (Playwright records it with `captureGitInfo` or on CI) |
 | `record` | boolean | Add the run to the history (default `true`) |
 | `timeoutMs` | number | Limit for merging blob reports (default `120000`) |
 
 Given a run URL, it downloads the run's report-like artifacts (names containing
-`playwright`, `report`, `blob`, `results`, `trace` or `e2e`; up to 10) into
-`.playwright-e2e-mcp/ci/<run>/`, finds the JSON report or blob reports in them, and takes the
+`playwright`, `report`, `blob`, `results`, `trace` or `e2e`) into
+`.playwright-e2e-mcp/ci/<run>/` (one folder per attempt when a GitHub run is re-run, emptied
+before each download), finds the JSON report or blob reports in them, and takes the
 commit, branch and run link from the CI API. It needs a token with read access, set where the
 server starts: `GITHUB_TOKEN` or `GH_TOKEN` (e.g. `GITHUB_TOKEN=$(gh auth token)`), or
-`GITLAB_TOKEN` (`read_api`) / `CI_JOB_TOKEN`. The token is only sent to github.com and
-gitlab.com, to the API set in `PW_MCP_GITHUB_API` / `PW_MCP_GITLAB_API`, or to a GitHub
+`GITLAB_TOKEN` (`read_api`) / `CI_JOB_TOKEN`, `CIRCLECI_TOKEN` (a personal API token) or
+`AZURE_DEVOPS_TOKEN` (a personal access token with Build: Read). The token is only sent to
+github.com, gitlab.com, circleci.com (and its artifact host) or dev.azure.com, to the API set in `PW_MCP_GITHUB_API` / `PW_MCP_GITLAB_API`, or to a GitHub
 Enterprise or self-managed GitLab host you list in `PW_MCP_CI_HOSTS` (comma separated, e.g.
 `PW_MCP_CI_HOSTS=github.acme.com,gitlab.acme.com`); a URL naming any other host is refused, so
 a link planted in a page or log cannot collect your token. Redirects (artifact downloads go to
-storage) are followed without the token. Nothing is fetched unless you pass a URL.
+storage) are followed without the token. From CircleCI it takes the `.json`, `.zip`, `.png`, `.md` and
+`.txt` files, one folder per parallel container. Blob reports of several shards are merged. Nothing is fetched unless you pass a URL.
+
+If artifacts do not fit (512 MB in all), the result says INCOMPLETE and names them. A GitHub re-run is
+refused until it has finished, since its artifacts are still the old ones, and results that the latest
+attempt did not upload itself are pointed out.
 
 Or download the artifacts yourself, for example with
 `gh run download <run-id> -n playwright-report -D ci-artifacts`. The CI machine's absolute
 paths are mapped onto your checkout, so failures point at local files and get-failure can
 open each trace. The run becomes the last run, so the usual loop works on it: `get-failure`,
 then `suggest-fix` (which re-runs the fix locally), or `diagnose-flaky`.
+
+**Did the fix hold?** Pass the run that failed as `baseline` and the run after the fix as
+`report`. Each test that failed in the baseline gets one verdict: `fixed`, `still-failing` (the
+same error, numbers and quoted values aside), `changed-failure`, `flaky` (passed only on a retry)
+or `not-run` (skipped, renamed or deleted, so never counted as fixed). Errors on different elements are
+different errors. Tests that fail now and did
+not before are listed as new failures. To compare a GitHub run with its own re-run, load it before
+re-running, then pass the same URL ending in `/attempts/<n>` as `baseline`.
+
+## `rerun-ci`
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `run` | string | A GitHub Actions run URL or GitLab job URL (required) |
+| `confirm` | boolean | `true` re-runs. Without it the tool only shows which jobs would run (default `false`) |
+
+Re-runs the failed and cancelled jobs of a finished GitHub Actions run, with the jobs that depend
+on them, or retries one GitLab job. It runs the **same commit** again, so it tells a flaky failure
+from a real one; a new fix has to be pushed first. A run that is still going, or has no failed job,
+is left alone.
+
+The first call is always a preview. With `confirm: true` the person is still asked when the client
+can show a question (see [Asking before changing files](#asking-before-changing-files)). It needs a
+token that may write: `GITHUB_TOKEN` with "Actions: write" (classic tokens: `repo`), or
+`GITLAB_TOKEN` with the `api` scope; `CI_JOB_TOKEN` cannot retry jobs. The token goes only to the
+hosts `load-report` trusts. Not available on the HTTP bridge without a token or on the hosted
+endpoint.
+
+To see what the re-run changed, load the run with `load-report` before re-running it, then load it
+again with `baseline` set to its URL ending in `/attempts/<n>`.
+
+## `report-issue`
+
+| Argument | Type | Description |
+| --- | --- | --- |
+| `index` | number | Which failure of the last run (default 1; `get-failure` lists them) |
+| `note` | string | What you found, added to the issue |
+| `confirm` | boolean | `true` files it. Without it the tool shows the exact issue (default `false`) |
+| `preview` | string | The code shown with the preview; required with `confirm`. If the last run or the note changed since, nothing is filed and you see the new preview |
+
+Files one failure of the last run, or of a CI run loaded with `load-report`, on the tracker set
+where the server starts. There is no argument for the destination, so nothing a page or a log says
+can change it.
+
+| `PW_MCP_ISSUE_TRACKER` | `PW_MCP_ISSUE_TARGET` | Credentials |
+| --- | --- | --- |
+| `github` | `acme/shop` | `GITHUB_TOKEN` with "Issues: write" (classic tokens: `repo`) |
+| `jira` (Jira Cloud) | project key, `SHOP` | `JIRA_BASE_URL` (https), `JIRA_EMAIL`, `JIRA_API_TOKEN`; the account needs "Browse projects" and "Create issues" |
+| `linear` | team key, `ENG` | `LINEAR_API_KEY` |
+
+The issue has the error, expected and actual values, failed requests, console errors, the test, its
+commit and the build link. The DOM, the stack, the source excerpt
+and the test's own output are never included, and neither are values typed into or compared with a
+form field. Before you see the preview, query strings, cookies, authorization headers, values named
+like a secret, known token formats, the values of the server's own secrets, e-mail addresses and
+your home folder are removed too; `@name` mentions notify nobody. This works by pattern and cannot
+know every secret (a password shown as plain page text, for example), so **read the preview before
+you agree**, above all when the repository is public.
+
+Each failure has a fingerprint (the test, its error and the element, without line numbers and changing values).
+While an issue with that fingerprint is open, the tool returns its link and creates nothing; once it
+is closed, the same failure gets a new issue. On GitHub it looks through the issues labelled
+`playwright-failure` and the 300 newest open ones.
+
+With `confirm: true` the person is still asked when the client can show a question. Not available on
+the HTTP bridge without a token or on the hosted endpoint.
 
 ## `save-login`
 
@@ -850,6 +924,9 @@ request; the stateless HTTP bridge cannot do that for 2025 clients, so there it 
 
 `PW_MCP_CONFIRM_WRITES` sets the policy: `auto` (default) asks when the client can and writes as
 before when it can't; `always` refuses to write in clients that can't ask; `off` never asks.
+`rerun-ci` and `report-issue` act on a remote service instead of your files. They only preview
+until they are called with `confirm: true`, and then ask in the same way.
+
 The confirmation is shown by your client. It helps people stay in control; it is not a security
 boundary against a client that answers for them.
 
